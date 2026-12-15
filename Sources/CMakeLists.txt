@@ -43,3 +43,6 @@ foreach(target one-hand gaze-test)
   target_compile_definitions(${target} PRIVATE EYE_MODEL="${EYE_MODEL}")
 endforeach()
 add_test(NAME gaze COMMAND gaze-test)
+
+add_executable(gaze-filter-test gaze-filter-test.cpp)
+add_test(NAME gaze-filter COMMAND gaze-filter-test)

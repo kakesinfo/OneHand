@@ -40,7 +40,9 @@ En mode facial, la vitesse mesurée est répartie en petits déplacements toutes
 
 Après calibration, appuyer sur **B** et fixer la croix jaune du bas sans bouger la tête. Le test attend une seconde puis affiche l’écart vertical médian de 15 mesures valides, en pixels de l’aperçu logique 640 × 480. « 20 px au-dessus » indique que le regard estimé descend 20 pixels trop peu. Appuyer à nouveau sur **B** pour répéter. La mesure utilise les estimations brutes et ne corrige jamais la calibration.
 
-Seul l’anneau du regard est lissé. Le lissage diminue quand l’écart augmente et disparaît à partir de 60 pixels. Une grande variation brusque du bruit peut donc rester visible.
+Seul l’anneau du regard est lissé. Sur les sept dernières mesures, les petits allers-retours sont atténués et les déplacements réguliers sont suivis plus rapidement. Un saut de plus de 65 pixels attend une seconde mesure proche avant de déplacer l’anneau, soit environ 42 ms supplémentaires à 24 images/s. Deux mesures erronées concordantes peuvent encore déplacer le repère. La perte du regard masque immédiatement l’anneau. Le test B reste indépendant du filtre.
+
+Pour comparer avec le filtre précédent sur des trajectoires synthétiques reproductibles à 24 images/s, lancer `/tmp/one-hand-build/gaze-filter-test`. La valeur RMS mesure l’erreur quadratique moyenne sous racine, en pixels logiques, par rapport à la cible simulée. Elle ne mesure pas la précision réelle de la webcam.
 
 Le mode refuse `--live`, `--point` et `--no-window`. Il ne crée ni souris virtuelle ni commande de mouvement. Le mode tête habituel n’utilise aucune mesure des yeux.
 

@@ -52,6 +52,9 @@ int main() {
   e.contrast[1] = 0;
   g.update(e, 86);
   e.contrast[0] = 1;
+  g.update(e, 86.02);
+  if (!g.cursor || std::abs(g.cursor->x - 52) > 1)
+    return 15;
   g.update(e, 86.04);
   if (!g.cursor || std::abs(g.cursor->x - 588) > 1)
     return 11;

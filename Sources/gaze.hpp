@@ -1,4 +1,5 @@
 #pragma once
+#include "gaze-filter.hpp"
 #include "tracking.hpp"
 #include <array>
 #include <string>
@@ -20,11 +21,12 @@ class Gaze {
   size_t collected{};
   double checkStart{};
   void lost(double now) {
-    filtered.reset();
+    if (now - start > .18)
+      filter = {};
     if (checking && now - start > .35)
       collected = 0;
   }
-  std::optional<Point> filtered;
+  GazeFilter filter;
   static double dot(const Features &a, const Features &b) {
     double total = 0;
     for (size_t i = 0; i < a.size(); ++i)
@@ -143,16 +145,8 @@ public:
         checking = false;
       }
     }
-    if (filtered) {
-      double gap =
-          std::hypot(estimate.x - filtered->x, estimate.y - filtered->y);
-      double base = 1 - std::exp(-std::max(0., now - start) / .15);
-      double k = std::lerp(base, 1., std::clamp((gap - 12.) / 48., 0., 1.));
-      estimate = {filtered->x + k * (estimate.x - filtered->x),
-                  filtered->y + k * (estimate.y - filtered->y)};
-    }
+    estimate = filter.update(estimate, now);
     start = now;
-    filtered = estimate;
     cursor = Point{std::clamp(estimate.x, 12., 628.),
                    std::clamp(estimate.y, 12., 468.)};
     status = "Regard estimé";
