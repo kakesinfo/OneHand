@@ -14,7 +14,7 @@ Regarder le centre de l’écran jusqu’au cadre vert. Plus la tête s’écart
 
 Pour activer la souris après l’essai, relancer avec `/tmp/one-hand-build/one-hand --live`. Les mouvements sont suspendus si le suivi se perd.
 
-Pour essayer le [prototype de suivi du regard](Sources/GUIDE.md#test-du-regard), lancer `/tmp/one-hand-build/one-hand --gaze`. Au premier essai, appuyer sur **Espace** et suivre les neuf cibles. Ce mode visuel ne commande jamais la souris. Les calibrations sont rechargées automatiquement depuis le fichier privé placé à côté de l’exécutable.
+Pour essayer le [prototype de suivi du regard](Sources/GUIDE.md#test-du-regard), lancer `/tmp/one-hand-build/one-hand --gaze`. Au premier essai, appuyer sur **Espace** et suivre deux fois les neuf cibles (calibration puis vérification automatique). Ce mode visuel ne commande jamais la souris. Les calibrations sont rechargées automatiquement depuis le fichier privé placé à côté de l’exécutable.
 
 ## Compilation
 

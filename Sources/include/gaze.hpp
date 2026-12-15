@@ -4,10 +4,15 @@
 #include <array>
 #include <string>
 
-#include "grid.hpp"
+#include "correction.hpp"
 class Gaze {
   GazeModel model;
   Grid grid;
+  GazeCorrection result;
+  std::array<Grid::Result, 9> firstDispersion{};
+  bool second = false;
+  double previousSample = -1, summaryUntil = 0;
+  std::string summary;
   double start{};
   int phase = -1;
   std::array<double, 15> errors{};
@@ -27,10 +32,12 @@ class Gaze {
 
 public:
   static constexpr auto marks = Grid::marks;
+  const GazeCorrection &report() const { return result; }
+  bool secondPass() const { return second && phase >= 0 && phase < 9; }
   bool ready() const { return phase == 9; }
   bool completed = false;
   const GazeModel &calibration() const { return model; }
-  const auto &dispersion() const { return grid.dispersion; }
+  const auto &dispersion() const { return second ? firstDispersion : grid.dispersion; }
   bool restore(GazeModel saved) {
     if (!saved.prepare())
       return false;
@@ -87,7 +94,7 @@ public:
       status = "Regard incertain";
       return;
     }
-    if (phase == 0 && grid.batches[0].empty())
+    if (!second && phase == 0 && grid.batches[0].empty())
       model.reference = e.pose;
     if (std::hypot(model.reference.x - e.pose.x, model.reference.y - e.pose.y) >
         5) {
@@ -97,11 +104,30 @@ public:
     }
     if (phase < 9) {
       auto &batch = grid.batches[phase];
-      status = "Cible " + std::to_string(phase + 1) + "/9   ·   ";
+      status =
+          std::string(second ? "2/2 Vérification   " : "1/2 Calibration   ") +
+          std::to_string(phase + 1) + "/9   ·   ";
       if (now - start < 1.) {
-        status += "Viser le point jaune";
+        status += second && phase == 0 ? "Refixer les 9 cibles" : "Viser le point jaune";
         return;
       }
+      if (now <= previousSample)
+        return;
+      if (!batch.empty() && now - previousSample > .35) {
+        batch.clear();
+        start = now;
+        status = "Pause · viser à nouveau";
+        return;
+      }
+      if (second) {
+        auto p = model.project(e.contrast);
+        if (!std::isfinite(p.x + p.y) || std::abs(p.x - 320) > 536 ||
+            std::abs(p.y - 240) > 392) {
+          status = "2/2 Vérification · signal incertain";
+          return;
+        }
+      }
+      previousSample = now;
       batch.push_back(e.contrast);
       status += std::to_string(batch.size() * 100 / Grid::samples) + " %";
       if (batch.size() < Grid::samples)
@@ -115,15 +141,30 @@ public:
         target = marks[phase];
         return;
       }
-      target.reset();
-      completed = grid.fit(model);
+      if (!second) {
+        if (!grid.fit(model)) {
+          phase = 10;
+          target.reset();
+          status = "Signal faible · Espace pour refaire";
+        } else {
+          firstDispersion = grid.dispersion;
+          second = true;
+          phase = 0;
+          target = marks[0];
+          status = "2/2 Vérification · refixer les 9 cibles";
+        }
+      } else {
+        result.evaluate(grid, model);
+        completed = true;
+        target.reset();
+        summary =
+            "Avant " + std::to_string(std::lround(result.before)) + " px · " +
+            (result.applied ? "correction retenue" : "modèle initial conservé");
+        summaryUntil = now + 5;
+        status = summary;
+      }
       grid.batches = {};
       grid.means = {};
-      if (!completed) {
-        phase = 10;
-        status = "Signal faible · Espace pour refaire";
-      } else
-        status = "Calibration terminée";
       return;
     }
     auto estimate = model.project(e.contrast);
@@ -146,7 +187,7 @@ public:
     start = now;
     destination = Point{std::clamp(estimate.x, 12., 628.),
                         std::clamp(estimate.y, 12., 468.)};
-    status = "Regard estimé";
+    status = now < summaryUntil ? summary : "Regard estimé";
     if (checking)
       status = "Fixer la croix basse   " + std::to_string(collected) + "/15";
     if (verticalError) {

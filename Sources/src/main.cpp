@@ -428,6 +428,22 @@ int main(int argc, char **argv) try {
                         << "/20, écart type X " << r.rmsX << ", Y " << r.rmsY
                         << '\n';
             }
+            auto &report = gaze->report();
+            std::cerr << "Passe 2 : biais médian X/Y et distance moyenne en "
+                         "pixels logiques, avant lissage\n";
+            for (size_t i = 0; i < report.targets.size(); ++i) {
+              auto &r = report.targets[i];
+              std::cerr << "Cible " << i + 1 << " (" << r.accepted
+                        << "/20) : X " << r.bias.x << ", Y " << r.bias.y
+                        << ", avant " << r.before << ", validation croisée "
+                        << r.heldOut << '\n';
+            }
+            std::cerr << "Erreur moyenne avant : " << report.before
+                      << " px, validation croisée : " << report.heldOut
+                      << " px. "
+                      << (report.applied ? "Correction retenue."
+                                         : "Modèle initial conservé.")
+                      << '\n';
             save();
           }
         }

@@ -62,7 +62,20 @@ int main(int argc, char **argv) {
       for (int i = 0; i < Grid::samples; ++i)
         g.update(eye, t += .04);
     }
-    CHECK(g.ready() && g.completed);
+    CHECK(g.secondPass() && !g.completed && !g.ready());
+    for (auto p : Grid::marks) {
+      Eyes eye;
+      eye.pose = {1, 2};
+      double x = (p.x - 320 + 18) / 268, y = (p.y - 240 - 12) / 196;
+      eye.contrast[0] = x * .5;
+      eye.contrast[1] = y * .5;
+      eye.contrast[2] = x * .2;
+      eye.contrast[3] = y * .2;
+      t += 1;
+      for (int i = 0; i < Grid::samples; ++i)
+        g.update(eye, t += .04);
+    }
+    CHECK(g.ready() && g.completed && g.report().applied);
     CHECK(std::abs(g.calibration().horizontal[2] - .2) < 1e-8);
     CHECK(std::abs(g.calibration().vertical[3] - .2) < 1e-8);
     data.head = Point{1, 2};
@@ -72,8 +85,18 @@ int main(int argc, char **argv) {
     CHECK(store.save(data));
     struct stat st{};
     CHECK(!stat(file.c_str(), &st) && (st.st_mode & 0777) == 0600);
-    g.begin(50);
-    g.update(Eyes{}, 52);
+    t = 50;
+    g.begin(t);
+    for (auto p : Grid::marks) {
+      Eyes sample;
+      sample.contrast[0] = (p.x - 320) / 268;
+      sample.contrast[1] = (p.y - 240) / 196;
+      t += 3;
+      for (int i = 0; i < 20; ++i)
+        g.update(sample, t += .04);
+    }
+    CHECK(g.secondPass());
+    g.update(Eyes{}, t + 2);
     CHECK(!g.ready() && !g.completed);
     CalibrationStore other("camera-sd");
     CHECK(!other.load().head);
@@ -88,6 +111,10 @@ int main(int argc, char **argv) {
   CHECK(g.restore(*data.gaze) && g.ready() && !g.cursor);
   Eyes eye;
   eye.pose = {1, 2};
+  eye.contrast[0] = .5 * 18 / 268;
+  eye.contrast[1] = -.5 * 12 / 196;
+  eye.contrast[2] = .2 * 18 / 268;
+  eye.contrast[3] = -.2 * 12 / 196;
   g.update(eye, 1);
   g.animate(1);
   CHECK(g.cursor && std::abs(g.cursor->x - 320) < .01 &&

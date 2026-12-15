@@ -41,10 +41,13 @@ Les neuf cibles et le test B utilisent toujours une grille de référence 640 ×
 
 1. Agrandir la fenêtre avant la calibration. Éclairer le visage de face et vérifier que les deux points roses se placent sur les yeux.
 2. Au premier essai, appuyer une fois sur **Espace**, puis suivre des yeux le seul anneau jaune de la grille 3 × 3. Garder la tête fixe. Chaque cible laisse une seconde pour viser, puis attend 20 mesures avec les deux yeux visibles et la tête à moins de 5° de la pose de référence. Les mesures atypiques sont rejetées selon leur distance au contraste médian. Si moins de 16 restent, la même cible est reprise automatiquement. Les neuf positions, coins compris, servent à calculer les deux axes.
-3. Le cadre de tête, la croix centrale, le cercle bleu et le vecteur jaune indiquent la commande simulée. La première ligne affiche les angles et le pourcentage de vitesse. Le suivi de tête reste visible si le regard se perd.
-4. L’anneau vert estime la zone regardée dans l’aperçu. Pour vérifier, fixer successivement les bords sans chercher à suivre l’anneau vert. **Espace** recommence la calibration. **Échap** quitte.
+3. En phase **2/2**, refixer les neuf cibles dans le même ordre. Le logiciel recueille de nouvelles mesures avec les mêmes contrôles et annonce si la correction est retenue. Seul le modèle final est enregistré au terme des deux passes. Les profils v1 existants restent utilisables. Appuyer sur **Espace** pour les refaire.
+4. Le cadre de tête, la croix centrale, le cercle bleu et le vecteur jaune indiquent la commande simulée. La première ligne affiche les angles et le pourcentage de vitesse. Le suivi de tête reste visible si le regard se perd.
+5. L’anneau vert estime la zone regardée dans l’aperçu. Pour vérifier, fixer successivement les bords sans chercher à suivre l’anneau vert. **Espace** recommence la calibration. **Échap** quitte.
 
 Le terminal donne pour chaque cible le nombre de mesures conservées et les écarts types X et Y du regard estimé avant lissage, en pixels logiques. Une grande valeur indique une estimation dispersée. Les déplacements des zones détectées autour des yeux, les paupières, les mouvements de tête et du regard peuvent tous contribuer. Ce bilan réutilise les échantillons de calibration après rejet des aberrations. Il peut sous-estimer le bruit et ne valide pas indépendamment la précision.
+
+La deuxième passe indique en pixels logiques 640 × 480 le décalage médian par axe (positif vers la droite et le bas) et la distance moyenne à chaque cible avant correction. Le bilan global donne le même poids aux neuf cibles. Pour la validation croisée, chaque cible est évaluée avec une correction calculée sur les huit autres. Le gain moyen doit atteindre 2 px et 5 %, avec au moins six cibles améliorées et aucune dégradation supérieure à 12 px. Le réglage global ajuste le décalage et l’échelle de chaque axe (±10 %, déplacement total limité à 48 px). Il vise les biais réguliers. Le bruit de fixation peut persister et la validation ne prédit pas la précision lors d’une autre séance.
 
 Après calibration, appuyer sur **B** et fixer la croix jaune du bas sans bouger la tête. Le test attend une seconde puis affiche l’écart vertical médian de 15 mesures valides, en pixels de l’aperçu logique 640 × 480. « 20 px au-dessus » indique que le regard estimé descend 20 pixels trop peu. Appuyer à nouveau sur **B** pour répéter. La mesure utilise les estimations brutes et ne corrige jamais la calibration.
 
@@ -85,7 +88,7 @@ Pour diagnostiquer un gel, après fermeture de One Hand, essayer `ffplay -f v4l2
 
 ## Notes techniques
 
-Le dossier `Sources/` regroupe le point d’entrée dans `src/main.cpp`, les en-têtes dans `include/` et les neuf tests dans `test/`. CMakeLists.txt et ce guide restent à la racine de `Sources/`. Les commandes de compilation du README sont inchangées.
+Le dossier `Sources/` regroupe le point d’entrée dans `src/main.cpp`, les en-têtes dans `include/` et les dix tests dans `test/`. CMakeLists.txt et ce guide restent à la racine de `Sources/`. Les commandes de compilation du README sont inchangées.
 
 Le chemin absolu des modèles est fixé à la compilation. Conserver le dossier des modèles et recompiler après déplacement du projet. Le prétraitement et la convention de quaternion suivent le fichier `model_adapters.cpp` d’OpenTrack. Son extracteur `tracker-pt/module/point_extractor.cpp` a inspiré le mode point.
 

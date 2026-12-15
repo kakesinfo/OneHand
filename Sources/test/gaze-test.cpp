@@ -33,19 +33,20 @@ int main() {
   auto calibrate = [&](bool weak) {
     g.begin(0);
     double t = 0;
-    for (auto target : Gaze::marks) {
-      if (!g.target || g.target->x != target.x || g.target->y != target.y)
-        return false;
-      e.contrast[0] = weak ? 0 : (target.x - 320) / 268;
-      e.contrast[1] = weak ? 0 : (target.y - 240) / 196;
+    for (int pass = 0; pass < (weak ? 1 : 2); ++pass)
+      for (auto target : Gaze::marks) {
+        if (!g.target || g.target->x != target.x || g.target->y != target.y)
+          return false;
+        e.contrast[0] = weak ? 0 : (target.x - 320) / 268;
+        e.contrast[1] = weak ? 0 : (target.y - 240) / 196;
 
-      t += 1.1;
-      for (int i = 0; i < Grid::samples; ++i) {
-        auto sample = e;
-        sample.contrast[0] += i == 0 ? .45 : (i % 2 ? .002 : -.002);
-        g.update(sample, t += .04);
+        t += 1.1;
+        for (int i = 0; i < Grid::samples; ++i) {
+          auto sample = e;
+          sample.contrast[0] += i == 0 ? .45 : (i % 2 ? .002 : -.002);
+          g.update(sample, t += .04);
+        }
       }
-    }
     return true;
   };
   if (!calibrate(false))

@@ -20,7 +20,7 @@ add_executable(one-hand src/main.cpp)
 target_link_libraries(one-hand PRIVATE one-hand-headers Threads::Threads PkgConfig::PREVIEW)
 
 enable_testing()
-foreach(name tracking preview face velocity output gaze gaze-filter hd calibration)
+foreach(name tracking preview face velocity output gaze gaze-filter hd calibration correction)
   add_executable(${name}-test test/${name}-test.cpp)
   target_link_libraries(${name}-test PRIVATE one-hand-headers)
   add_test(NAME ${name} COMMAND ${name}-test)
