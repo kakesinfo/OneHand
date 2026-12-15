@@ -2,6 +2,7 @@
 #include "cameras.hpp"
 #include "eyes.hpp"
 #include "face.hpp"
+#include "hybrid.hpp"
 #include "output.hpp"
 #include "preview.hpp"
 #include "tracking.hpp"
@@ -85,12 +86,14 @@ int main(int argc, char **argv) try {
   bool list = false, watch = false, wait = false;
   int threshold = 210, speed = 600, zone = 3;
   bool face = true, invertX = false, invertY = false;
-  bool live = false, windowed = true, gazeMode = false,
+  bool hybrid = false, live = false, windowed = true, gazeMode = false,
        explicitThreshold = false;
   for (int i = 1; i < argc; ++i) {
     std::string_view a = argv[i];
     if (a == "--live")
       live = true;
+    else if (a == "--hybrid")
+      hybrid = true;
     else if (a == "--gaze")
       gazeMode = true;
     else if (a == "--invert-x")
@@ -122,7 +125,7 @@ int main(int argc, char **argv) try {
       std::cerr << "one-hand [--list | --watch] [--device /dev/video0 | --name "
                    "DroidCam] [--wait] [--threshold 1..254] "
                    "[--invert-x] [--invert-y] [--point] [--deadzone 1..15] "
-                   "[--speed 1..2000] [--live | --gaze] "
+                   "[--speed 1..2000] [--gaze | [--hybrid] [--live]] "
                    "[--no-window]\n";
       return a == "--help" ? 0 : 1;
     }
@@ -130,6 +133,10 @@ int main(int argc, char **argv) try {
   if (gazeMode && (live || !face || !windowed))
     throw std::runtime_error(
         "--gaze exige une fenêtre et exclut --live et --point");
+  if (hybrid && (gazeMode || !face || !windowed))
+    throw std::runtime_error(
+        "--hybrid exige une fenêtre et exclut --gaze et --point");
+  gazeMode |= hybrid;
   std::signal(SIGINT, stop);
   std::signal(SIGTERM, stop);
   if (list || watch) {
@@ -227,10 +234,15 @@ int main(int argc, char **argv) try {
     gaze.emplace();
     if (profile.gaze)
       gaze->restore(*profile.gaze);
+    if (hybrid && (!profile.head || !gaze->ready()))
+      throw std::runtime_error("Calibration incompatible ou absente. Lancez "
+                               "--gaze et appuyez sur Espace.");
   }
   std::optional<Preview> preview;
   if (windowed)
     preview.emplace(f.width, f.height, live);
+  if (hybrid)
+    preview->hybrid = true;
   v4l2_requestbuffers req{};
   req.count = 4;
   req.type = fmt.type;
@@ -259,14 +271,15 @@ int main(int argc, char **argv) try {
   }
   camera.ctl(VIDIOC_STREAMON, &fmt.type, "VIDIOC_STREAMON");
   std::optional<Mouse> mouse;
-  if (live && !gazeMode)
+  if (live && (!gazeMode || hybrid))
     mouse.emplace();
   std::cerr << (live ? "SOURIS ACTIVE" : "Simulation") << " " << f.width << "x"
             << f.height
-            << (gazeMode ? (profile.gaze
-                                ? " — test regard, Espace pour recalibrer.\n"
-                                : " — test regard, Espace pour commencer.\n")
-                         : " — restez au centre. Ctrl+C pour quitter.\n");
+            << (hybrid ? " — hybride, Espace pour suspendre dans la fenêtre.\n"
+                : gazeMode ? (profile.gaze
+                                  ? " — test regard, Espace pour recalibrer.\n"
+                                  : " — test regard, Espace pour commencer.\n")
+                           : " — restez au centre. Ctrl+C pour quitter.\n");
   Tracker tracker(face, zone);
   if (face && profile.head)
     tracker.restore(*profile.head);
@@ -276,7 +289,7 @@ int main(int argc, char **argv) try {
   FaceBox box{};
   std::atomic<int> dx{}, dy{};
   std::optional<MotionOutput> output;
-  if (face && !gazeMode)
+  auto startOutput = [&](auto &output) {
     output.emplace([&](Motion step) {
       if (stopped)
         return;
@@ -287,6 +300,9 @@ int main(int argc, char **argv) try {
         dy += step.y;
       }
     });
+  };
+  if (face && !gazeMode)
+    startOutput(output);
   struct Sample {
     std::vector<unsigned char> pixels;
     std::optional<Point> point;
@@ -381,6 +397,10 @@ int main(int argc, char **argv) try {
         failure = std::current_exception();
       }
     });
+    std::optional<MotionOutput> hybridOutput;
+    if (hybrid)
+      startOutput(hybridOutput);
+    Hybrid control;
     unsigned gazeFrames = 0, heads = 0, eyePairs = 0, renders = 0;
     std::optional<Point> point;
     double expires = last;
@@ -390,6 +410,11 @@ int main(int argc, char **argv) try {
     auto next = Clock::now();
     while (!stopped &&
            preview->events(tracker, threshold, speed, &*gaze, now())) {
+      if (hybrid && preview->paused) {
+        hybridOutput->clear();
+        control.reset("Pause");
+        preview->command = "Pause";
+      }
       std::optional<Sample> frame;
       {
         std::lock_guard lock(guard);
@@ -414,7 +439,25 @@ int main(int argc, char **argv) try {
           gaze->update(frame->eyes, frame->time);
           tracker.update(point, frame->time - last, speed);
           last = frame->time;
-          if (gaze->completed && tracker.ready()) {
+          if (hybrid && !preview->paused) {
+            auto v = control.update(tracker, speed, gaze->raw, gaze->filtered(),
+                                    frame->time);
+            preview->command = control.label;
+            if (v.x == 0 && v.y == 0)
+              hybridOutput->clear();
+            else {
+              double deadline =
+                  control.until ? std::min(expires, control.until) : expires;
+              hybridOutput->set(v,
+                                frame->sampled +
+                                    std::chrono::duration_cast<Clock::duration>(
+                                        std::chrono::duration<double>(
+                                            deadline - frame->time)));
+              preview->command += " " + std::to_string(std::lround(v.x)) + "/" +
+                                  std::to_string(std::lround(v.y)) + " u/s";
+            }
+          }
+          if (!hybrid && gaze->completed && tracker.ready()) {
             profile.head = tracker.origin();
             profile.gaze = gaze->calibration();
             tracker.accept();
@@ -453,6 +496,11 @@ int main(int argc, char **argv) try {
         stale = true;
         tracker.suspend();
         gaze->update({}, t, true);
+        if (hybrid) {
+          hybridOutput->clear();
+          control.reset();
+          preview->command = "Flux perdu";
+        }
       }
       gaze->animate(t);
       preview->draw(tracker, point, stale, threshold, true, box, speed, &*gaze);

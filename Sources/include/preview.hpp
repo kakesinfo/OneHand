@@ -94,6 +94,8 @@ public:
     cairo_select_font_face(ctx.get(), "sans", CAIRO_FONT_SLANT_NORMAL,
                            CAIRO_FONT_WEIGHT_BOLD);
   }
+  bool hybrid = false, paused = false;
+  std::string command;
   bool events(Tracker &tracker, int &threshold, int &speed,
               Gaze *gaze = nullptr, double time = 0) {
     SDL_Event e;
@@ -105,10 +107,15 @@ public:
           if (e.key.keysym.sym == SDLK_ESCAPE)
             return false;
           if (e.key.keysym.sym == SDLK_SPACE && !e.key.repeat) {
-            tracker.reset();
-            gaze->begin(time);
+            if (hybrid) {
+              paused = !paused;
+              tracker.suspend();
+            } else {
+              tracker.reset();
+              gaze->begin(time);
+            }
           }
-          if (e.key.keysym.sym == SDLK_b && !e.key.repeat)
+          if (!hybrid && e.key.keysym.sym == SDLK_b && !e.key.repeat)
             gaze->checkBottom(time);
           continue;
         }
@@ -312,7 +319,11 @@ public:
     cairo_set_source_rgb(c, color.r / 255., color.g / 255., color.b / 255.);
     text(16, 22, 15, "Tête    " + label);
     cairo_set_source_rgb(c, .9, .94, 1);
-    text(493, 22, 14, "Souris coupée");
+    text(493, 22, 14,
+         hybrid ? (paused ? "PAUSE"
+                   : live ? "SOURIS ACTIVE"
+                          : "SIMULATION")
+                : "Souris coupée");
     if (gaze.cursor)
       cairo_set_source_rgb(c, .2, .9, .7);
     else if (!gaze.eyes)
@@ -321,6 +332,11 @@ public:
       cairo_set_source_rgb(c, 1, .8, .3);
     text(16, 47, 15, "Yeux    " + gaze.status);
     cairo_set_source_rgb(c, .84, .88, .95);
+    if (hybrid) {
+      text(16, 72, 14,
+           command + "     Espace  Pause/Reprise     Échap  Quitter");
+      return;
+    }
     text(16, 72, 14,
          "Espace   Recalibrer          B   Tester le bas          Échap   "
          "Quitter");

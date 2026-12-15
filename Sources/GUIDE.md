@@ -33,6 +33,21 @@ Démarrer DroidCam avant One Hand. Vérifier la résolution active avec `v4l2-ct
 
 Les neuf cibles et le test B utilisent toujours une grille de référence 640 × 480 projetée sur la vidéo. Un écart vertical de 20 unités correspond à 45 pixels de la source 1080p. Le détecteur recherche les yeux sur une région réduite à 256 pixels de large au maximum. Il revient ensuite à la capture native pour calculer les contrastes sur 32 × 16 valeurs par œil en HD (dès 1280 × 720), 16 × 8 en SD. À la fermeture de `--gaze`, le terminal indique la cadence et le temps de traitement moyen des images reçues par le rendu, hors attente caméra et affichage.
 
+## Mode combiné
+
+Après calibration dans `--gaze`, lancer la simulation, puis la quitter avant de lancer la seconde commande pour jouer.
+
+```sh
+/tmp/one-hand-build/one-hand --hybrid --device /dev/video0 --speed 600 --deadzone 3
+/tmp/one-hand-build/one-hand --hybrid --device /dev/video0 --speed 600 --deadzone 3 --live
+```
+
+Le profil tête et regard compatible est lu sans écriture. Garder la tête centrée pendant 20 images. Hors du cercle bleu, la tête garde la priorité et sa vitesse habituelle, même si les yeux deviennent invisibles. La perte de tête ou une image de 150 ms arrête toute commande. La perte des yeux annule la correction oculaire.
+
+Tête au neutre, fixer le centre pendant 150 ms jusqu’à « Yeux prêts ». Fixer ensuite une zone proche pendant au moins 100 ms. Le logiciel compare le regard brut et filtré et accepte un rayon de 50 à 150 pixels sur la grille logique 640 × 480. Une impulsion dure au plus 140 ms à 80 unités/s maximum. Revenir au centre (rayon de 32 px) pour réarmer. L’aperçu indique la commande et ses vitesses X/Y. Un élément d’interface dans cette zone peut provoquer une impulsion. Le résultat dépend de la sensibilité du jeu, de la position de la fenêtre lors de la calibration et du bruit de mesure.
+
+**Espace** suspend ou reprend dans la fenêtre One Hand, **Échap** quitte. Ces touches demandent le focus. En jeu, revenir à la fenêtre avec **Alt+Tab**. Pour désactiver durablement les yeux, relancer sans `--hybrid`.
+
 ## Test du regard
 
 ```sh
@@ -88,7 +103,7 @@ Pour diagnostiquer un gel, après fermeture de One Hand, essayer `ffplay -f v4l2
 
 ## Notes techniques
 
-Le dossier `Sources/` regroupe le point d’entrée dans `src/main.cpp`, les en-têtes dans `include/` et les dix tests dans `test/`. CMakeLists.txt et ce guide restent à la racine de `Sources/`. Les commandes de compilation du README sont inchangées.
+Le dossier `Sources/` regroupe le point d’entrée dans `src/main.cpp`, les en-têtes dans `include/` et les onze tests dans `test/`. CMakeLists.txt et ce guide restent à la racine de `Sources/`. Les commandes de compilation du README sont inchangées.
 
 Le chemin absolu des modèles est fixé à la compilation. Conserver le dossier des modèles et recompiler après déplacement du projet. Le prétraitement et la convention de quaternion suivent le fichier `model_adapters.cpp` d’OpenTrack. Son extracteur `tracker-pt/module/point_extractor.cpp` a inspiré le mode point.
 

@@ -16,6 +16,8 @@ Pour activer la souris après l’essai, relancer avec `/tmp/one-hand-build/one-
 
 Pour essayer le [prototype de suivi du regard](Sources/GUIDE.md#test-du-regard), lancer `/tmp/one-hand-build/one-hand --gaze`. Au premier essai, appuyer sur **Espace** et suivre deux fois les neuf cibles (calibration puis vérification automatique). Ce mode visuel ne commande jamais la souris. Les calibrations sont rechargées automatiquement depuis le fichier privé placé à côté de l’exécutable.
 
+Après calibration, lancer [le mode combiné](Sources/GUIDE.md#mode-combiné) avec `/tmp/one-hand-build/one-hand --hybrid`. La tête commande les rotations continues et les yeux donnent une brève correction au centre. Ajouter `--live` pour jouer. **Espace** dans cette fenêtre suspend ou reprend la commande.
+
 ## Compilation
 
 Prévoir C++23, CMake ≥ 3.20, OpenCV 5, SDL2, Cairo, OpenGL, pkg-config et les en-têtes Linux V4L2 et uinput.

@@ -47,6 +47,8 @@ public:
     status = "Calibration chargée";
     return true;
   }
+  std::optional<Point> raw;
+  auto filtered() const { return destination; }
   bool checking = false;
   std::optional<int> verticalError;
   void checkBottom(double now) {
@@ -69,6 +71,7 @@ public:
   }
   void update(const std::optional<Eyes> &observation, double now,
               bool stale = false) {
+    raw.reset();
     destination.reset();
     cursor.reset();
     eyes.reset();
@@ -183,6 +186,7 @@ public:
         checking = false;
       }
     }
+    raw = estimate;
     estimate = filter.update(estimate, now);
     start = now;
     destination = Point{std::clamp(estimate.x, 12., 628.),

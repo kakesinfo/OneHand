@@ -120,6 +120,15 @@ int main() try {
             << " px\n";
   if (peak > 30 || steps < 16 || lastX < 538)
     return 17;
+  ui.hybrid = true;
+  e.key.keysym.sym = SDLK_SPACE;
+  SDL_PushEvent(&e);
+  if (!ui.events(face, threshold, speed, &gaze, 4) || !ui.paused || face.ready())
+    return 19;
+  ui.draw(face, turned, false, 210, false, box, speed, &gaze);
+  SDL_PushEvent(&e);
+  if (!ui.events(face, threshold, speed, &gaze, 4) || ui.paused)
+    return 20;
   e.key.keysym.sym = SDLK_ESCAPE;
   SDL_PushEvent(&e);
   if (ui.events(face, threshold, speed, &gaze, 4))
