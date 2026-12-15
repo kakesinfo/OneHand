@@ -32,4 +32,8 @@ ctest --test-dir /tmp/one-hand-build
 
 **LinuxTrack** was used as a reference for V4L2 capture and relative mouse movements via uinput. It is not required at runtime.
 
+## Licenses
+
+The face-tracking models come from **OpenTrack** (Stanisław Halik and contributors); its license, warranty disclaimer, authors and third-party notices are in `ThirdParty/opentrack/` (`OPENTRACK-LICENSING.txt`, `WARRANTY.txt`, `AUTHORS.md`, `3rdparty-notices/`). **LinuxTrack** is MIT-licensed (`ThirdParty/linuxtrack/LICENSE.md`, `AUTHORS`).
+
 [Settings, other webcams and troubleshooting](Sources/GUIDE.md)
