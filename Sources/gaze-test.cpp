@@ -9,6 +9,11 @@ int main() {
   cv::circle(patch, {32, 32}, 6, cv::Scalar(20), -1);
   if (!EyeDetector::features(patch, {32, 32}, 48, e.contrast.data()))
     return 2;
+  Eyes hd;
+  if (!EyeDetector::features(patch, {32, 32}, 48, hd.contrast.data(), true))
+    return 17;
+  if (hd.contrast[8 * 32 + 16] <= 0 || hd.contrast[eyeCapacity] != 0)
+    return 18;
   Gaze g;
   auto calibrate = [&](bool weak) {
     g.begin(0);

@@ -27,6 +27,12 @@ Seul `--live` ouvre /dev/uinput en écriture. La souris virtuelle agit sur toute
 
 En mode facial, la vitesse mesurée est répartie en petits déplacements toutes les 4 ms environ (250 Hz), indépendamment de la caméra. À faible vitesse, les fractions sont cumulées jusqu’à produire un déplacement entier. Le terminal affiche le total simulé depuis l’image précédente. La zone neutre et la perte du suivi annulent la commande dès leur détection. Sans nouvelle mesure, elle expire 150 ms après la capture, même si le traitement se bloque.
 
+## Aperçu Full HD
+
+Démarrer DroidCam avant One Hand. Vérifier la résolution active avec `v4l2-ctl -d /dev/video0 --get-fmt-video`. Sur le périphérique virtuel, One Hand lit directement le format fourni, par exemple YU12 1920 × 1080 ou 640 × 480. Le titre indique les dimensions reçues. Agrandir la fenêtre avant de calibrer. La vidéo en niveaux de gris remplit la place disponible en conservant ses proportions. Les éventuelles bandes et la barre d’état sont exclues des calculs de position.
+
+Les cinq cibles et le test B utilisent toujours une grille de référence 640 × 480 projetée sur la vidéo. Un écart vertical de 20 unités correspond à 45 pixels de la source 1080p. Le détecteur recherche les yeux sur une région réduite à 256 pixels de large au maximum. Il revient ensuite à la capture native pour calculer les contrastes sur 32 × 16 valeurs par œil en HD (dès 1280 × 720), 16 × 8 en SD. La calibration est inchangée. À la fermeture de `--gaze`, le terminal indique la cadence et le temps de traitement moyen des images reçues par le rendu, hors attente caméra et affichage.
+
 ## Test du regard
 
 ```sh
@@ -65,7 +71,7 @@ Ces commandes sont indépendantes. La liste provient de /sys/class/video4linux. 
 
 Capture V4L2 MMAP monoplan. One Hand conserve le format courant des périphériques avec sortie vidéo et demande YUYV 640 × 480 aux autres caméras. YUV420, YVU420, NV12 et GREY sont également acceptés. Les images doivent avoir un horodatage monotone ou temps réel exploitable. Les flux compressés seuls et les sources uniquement visibles dans OBS ne conviennent pas.
 
-Pour diagnostiquer un gel, après fermeture de One Hand, essayer `ffplay -f v4l2 -input_format yuv420p -video_size 640x480 /dev/video0` pour ce flux YU12. Quitter avec q. Un lien ADB actif ne garantit pas la publication des images sur le périphérique virtuel.
+Pour diagnostiquer un gel, après fermeture de One Hand, essayer `ffplay -f v4l2 -input_format yuv420p -video_size 640x480 /dev/video0` pour un flux YU12 de cette taille, en remplaçant 640x480 par 1920x1080 en Full HD. Quitter avec q. Un lien ADB actif ne garantit pas la publication des images sur le périphérique virtuel.
 
 ## Notes techniques
 

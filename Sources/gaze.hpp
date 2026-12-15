@@ -5,7 +5,8 @@
 #include <string>
 
 // Deux petites cartes de contraste des yeux. Les exemples restent en mémoire.
-using Features = std::array<double, 2 * 16 * 8>;
+inline constexpr int eyeCapacity = 32 * 16;
+using Features = std::array<double, 2 * eyeCapacity>;
 struct Eyes {
   Features contrast{};
   Point left{}, right{}, pose{};

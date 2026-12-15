@@ -1,5 +1,5 @@
-#include "gaze.hpp"
 #pragma once
+#include "gaze.hpp"
 #include "tracking.hpp"
 #include <SDL.h>
 #include <cairo.h>
@@ -19,7 +19,30 @@ class Preview {
                                                          cairo_surface_destroy};
   Handle<cairo_t, cairo_destroy> ctx{nullptr, cairo_destroy};
   int width, height;
-  SDL_Rect view;
+  SDL_Rect view{};
+  int outputWidth{}, outputHeight{};
+  void layout() {
+    if (auto target = SDL_GetRenderTarget(renderer.get()))
+      require(SDL_QueryTexture(target, nullptr, nullptr, &outputWidth,
+                               &outputHeight) == 0);
+    else
+      require(SDL_GetRendererOutputSize(renderer.get(), &outputWidth,
+                                        &outputHeight) == 0);
+    int available = std::max(1, outputHeight - 84);
+    double scale =
+        std::min(double(outputWidth) / width, double(available) / height);
+    int vw = std::max(1, int(std::lround(width * scale))),
+        vh = std::max(1, int(std::lround(height * scale)));
+    view = {(outputWidth - vw) / 2, (available - vh) / 2, vw, vh};
+  }
+  SDL_Point imagePoint(Point p) const {
+    return {view.x + int((p.x + .5) * view.w / width),
+            view.y + int((p.y + .5) * view.h / height)};
+  }
+  // Les coordonnées de calibration sont relatives à la vidéo seule.
+  Point gazePoint(Point p) const {
+    return {view.x + p.x * view.w / 640., view.y + p.y * view.h / 480.};
+  }
   bool live, hasFrame = false;
   static void require(bool ok) {
     if (!ok)
@@ -39,25 +62,33 @@ public:
     require(SDL_Init(SDL_INIT_VIDEO) == 0);
     SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "opengl",
                             SDL_HINT_OVERRIDE);
-    window.reset(SDL_CreateWindow("One Hand", SDL_WINDOWPOS_CENTERED,
-                                  SDL_WINDOWPOS_CENTERED, 640, 564,
-                                  SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE));
+    double scale = std::min({1., 1280. / w, 720. / h});
+    SDL_Rect desktop{};
+    if (SDL_GetDisplayUsableBounds(0, &desktop) == 0 && desktop.w >= 800 &&
+        desktop.h >= 640)
+      scale = std::min({scale, (desktop.w - 80.) / w, (desktop.h - 160.) / h});
+    int ww = std::max(640, int(std::lround(w * scale)));
+    int wh = std::max(360, int(std::lround(h * scale))) + 84;
+    auto title =
+        "One Hand  ·  " + std::to_string(w) + " × " + std::to_string(h);
+    window.reset(SDL_CreateWindow(
+        title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI));
     require(bool(window));
+    SDL_SetWindowMinimumSize(window.get(), 640, 444);
     renderer.reset(
         SDL_CreateRenderer(window.get(), -1, SDL_RENDERER_ACCELERATED));
     require(bool(renderer));
     SDL_RendererInfo info{};
     require(SDL_GetRendererInfo(renderer.get(), &info) == 0 &&
             std::string(info.name) == "opengl");
-    require(SDL_RenderSetLogicalSize(renderer.get(), 640, 564) == 0);
-    auto scale = std::min(640. / w, 480. / h);
-    int vw = std::round(w * scale), vh = std::round(h * scale);
-    view = {(640 - vw) / 2, (480 - vh) / 2, vw, vh};
+    layout();
     video.reset(SDL_CreateTexture(renderer.get(), SDL_PIXELFORMAT_ARGB8888,
                                   SDL_TEXTUREACCESS_STREAMING, w, h));
     bar.reset(SDL_CreateTexture(renderer.get(), SDL_PIXELFORMAT_ARGB8888,
                                 SDL_TEXTUREACCESS_STREAMING, 640, 84));
     require(video && bar);
+    require(SDL_SetTextureScaleMode(video.get(), SDL_ScaleModeLinear) == 0);
     surface.reset(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 640, 84));
     ctx.reset(cairo_create(surface.get()));
     cairo_select_font_face(ctx.get(), "sans", CAIRO_FONT_SLANT_NORMAL,
@@ -134,6 +165,7 @@ public:
             int threshold, bool present = true, FaceBox box = {},
             int speed = 600, const Gaze *gaze = nullptr) {
     auto r = renderer.get();
+    layout();
     SDL_SetRenderDrawColor(r, 10, 16, 24, 255);
     SDL_RenderClear(r);
     if (hasFrame)
@@ -180,12 +212,8 @@ public:
         label = "Calibration   " + std::to_string(tracker.progress()) + " / 20";
         color = {255, 198, 74, 255};
       }
-      auto pos = [&](Point p) {
-        return SDL_Point{view.x + int((p.x + .5) * view.w / width),
-                         view.y + int((p.y + .5) * view.h / height)};
-      };
       if (tracker.face()) {
-        auto [x, y] = pos(box.center);
+        auto [x, y] = imagePoint(box.center);
         int w = std::lround(box.width * view.w / width),
             h = std::lround(box.height * view.h / height);
         SDL_SetRenderDrawColor(r, color.r, color.g, color.b, 255);
@@ -219,12 +247,12 @@ public:
         }
       } else {
         if (tracker.ready()) {
-          auto [x, y] = pos(tracker.origin());
+          auto [x, y] = imagePoint(tracker.origin());
           SDL_SetRenderDrawColor(r, 60, 185, 255, 255);
           SDL_RenderDrawLine(r, x - 8, y, x + 8, y);
           SDL_RenderDrawLine(r, x, y - 8, x, y + 8);
         }
-        auto [x, y] = pos(*point);
+        auto [x, y] = imagePoint(*point);
         for (int i = 0; i < 3; ++i) {
           SDL_Rect rect{x - 14 + i, y - 14 + i, 29 - 2 * i, 29 - 2 * i};
           SDL_SetRenderDrawColor(r, color.r, color.g, color.b, 255);
@@ -251,12 +279,13 @@ public:
       }
     };
     if (gaze.eyes) {
-      for (auto eye : {gaze.eyes->first, gaze.eyes->second})
-        dot({view.x + eye.x * view.w / width, view.y + eye.y * view.h / height},
-            3, {255, 116, 206, 255});
+      for (auto eye : {gaze.eyes->first, gaze.eyes->second}) {
+        auto p = imagePoint(eye);
+        dot({double(p.x), double(p.y)}, 3, {255, 116, 206, 255});
+      }
     }
     if (gaze.target || gaze.cursor) {
-      Point p = gaze.target ? *gaze.target : *gaze.cursor;
+      Point p = gazePoint(gaze.target ? *gaze.target : *gaze.cursor);
       dot(p, 12, {10, 16, 24, 255});
       dot(p, 10,
           gaze.target ? SDL_Color{255, 201, 65, 255}
@@ -264,7 +293,8 @@ public:
       dot(p, 4, {10, 16, 24, 255});
     }
     if (gaze.checking) {
-      int x = Gaze::marks.back().x, y = Gaze::marks.back().y;
+      auto bottom = gazePoint(Gaze::marks.back());
+      int x = int(bottom.x), y = int(bottom.y);
       SDL_SetRenderDrawColor(r, 255, 201, 65, 255);
       SDL_RenderDrawLine(r, x - 16, y, x + 16, y);
       SDL_RenderDrawLine(r, x, y - 16, x, y + 16);
@@ -292,7 +322,10 @@ public:
     require(SDL_UpdateTexture(
                 bar.get(), nullptr, cairo_image_surface_get_data(surface.get()),
                 cairo_image_surface_get_stride(surface.get())) == 0);
-    SDL_Rect dest{0, 480, 640, 84};
+    SDL_Rect strip{0, outputHeight - 84, outputWidth, 84};
+    SDL_SetRenderDrawColor(r, 14, 23, 36, 255);
+    SDL_RenderFillRect(r, &strip);
+    SDL_Rect dest{(outputWidth - 640) / 2, outputHeight - 84, 640, 84};
     require(SDL_RenderCopy(r, bar.get(), nullptr, &dest) == 0);
     if (present)
       SDL_RenderPresent(r);

@@ -55,16 +55,31 @@ public:
   }
   std::optional<Point> run(const unsigned char *data, int w, int h, int stride,
                            int step, FaceBox &box) {
-    cv::Mat gray(h, w, CV_8U);
-    for (int y = 0; y < h; ++y)
-      for (int x = 0; x < w; ++x)
-        gray.ptr(y)[x] = data[y * stride + x * step];
-    auto result = infer(localizer, gray, {288, 224}, "logit_box");
+    // YU12/NV12 : utiliser directement le plan Y, y compris son pas de ligne.
+    cv::Mat gray(h, w, CV_8U, const_cast<unsigned char *>(data), stride);
+    if (step == 2) {
+      cv::Mat packed(h, w, CV_8UC2, const_cast<unsigned char *>(data), stride);
+      gray = cv::Mat();
+      cv::extractChannel(packed, gray, 0);
+    }
+    // Préserver les proportions des visages sur les flux larges.
+    cv::Mat input = gray;
+    int rows = 224, top = 0;
+    if (w * 3 > h * 4) {
+      rows = std::max(1, int(std::lround(288. * h / w)));
+      top = (224 - rows) / 2;
+      input = cv::Mat(224, 288, CV_8U, cv::Scalar(128));
+      cv::resize(gray, input(cv::Rect(0, top, 288, rows)), {288, rows}, 0, 0,
+                 cv::INTER_AREA);
+    }
+    auto result = infer(localizer, input, {288, 224}, "logit_box");
     const float *b = result.ptr<float>();
     if (result.total() != 5 || !(b[0] > .4f))
       return {};
-    double x = (2 + b[1] + b[3]) * w * .25, y = (2 + b[2] + b[4]) * h * .25;
-    double width = (b[3] - b[1]) * w * .5, height = (b[4] - b[2]) * h * .5;
+    double x = (2 + b[1] + b[3]) * w * .25,
+           y = ((2 + b[2] + b[4]) * 56. - top) * h / rows;
+    double width = (b[3] - b[1]) * w * .5,
+           height = (b[4] - b[2]) * 112. * h / rows;
     if (!(x >= 0 && x < w && y >= 0 && y < h && width >= 32 && height >= 32 &&
           width < w * 1.2 && height < h * 1.2))
       return {};

@@ -264,7 +264,7 @@ int main(int argc, char **argv) try {
     std::optional<Eyes> eyes;
     FaceBox box;
     bool retry = false;
-    double time{}, age{};
+    double time{}, age{}, processing{};
     std::chrono::steady_clock::time_point sampled;
   };
   auto captureFrame = [&]() -> std::optional<Sample> {
@@ -287,6 +287,7 @@ int main(int argc, char **argv) try {
       check(-1, "VIDIOC_DQBUF");
     }
     auto &map = buffers.at(b.index);
+    double started = gazeMode ? now() : 0;
     Sample result;
     auto &point = result.point;
     auto &observation = result.eyes;
@@ -324,6 +325,8 @@ int main(int argc, char **argv) try {
       age = now(CLOCK_REALTIME) -
             (capture.timestamp.tv_sec + capture.timestamp.tv_usec * 1e-6);
     result.time = t;
+    if (gazeMode)
+      result.processing = t - started;
     result.age = age;
     result.sampled = sampled;
     return result;
@@ -352,6 +355,8 @@ int main(int argc, char **argv) try {
     unsigned gazeFrames = 0, heads = 0, eyePairs = 0, renders = 0;
     std::optional<Point> point;
     double expires = last;
+    double startTime = now(), processing = 0;
+    unsigned fresh = 0;
     using Clock = std::chrono::steady_clock;
     auto next = Clock::now();
     while (!stopped &&
@@ -366,10 +371,12 @@ int main(int argc, char **argv) try {
       double t = now();
       if (frame) {
         ++gazeFrames;
+        processing += frame->processing;
         if (!frame->pixels.empty())
           preview->upload(frame->pixels, f.bytesperline, pixelStep);
         expires = frame->age < 0 ? 0 : frame->time + .15 - frame->age;
         if (t < expires) {
+          ++fresh;
           stale = false;
           point = frame->point;
           box = frame->box;
@@ -396,7 +403,13 @@ int main(int argc, char **argv) try {
     }
     std::cerr << "Test regard : " << gazeFrames << " images, " << heads
               << " têtes, " << eyePairs << " paires d’yeux, " << renders
-              << " rendus.\n";
+              << " rendus, " << fresh << " images récentes.\n";
+    double duration = now() - startTime;
+    if (gazeFrames && duration > 0)
+      std::cerr << "Traitement moyen hors rendu : "
+                << 1000 * processing / gazeFrames << " ms, "
+                << gazeFrames / duration << " images/s, " << renders / duration
+                << " rendus/s.\n";
   } else {
     while (!stopped) {
       if (preview && !preview->events(tracker, threshold, speed))

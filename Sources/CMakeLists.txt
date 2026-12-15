@@ -46,3 +46,8 @@ add_test(NAME gaze COMMAND gaze-test)
 
 add_executable(gaze-filter-test gaze-filter-test.cpp)
 add_test(NAME gaze-filter COMMAND gaze-filter-test)
+
+add_executable(hd-test hd-test.cpp)
+target_link_libraries(hd-test PRIVATE PkgConfig::PREVIEW)
+add_test(NAME hd COMMAND hd-test)
+set_tests_properties(hd PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=offscreen;LIBGL_ALWAYS_SOFTWARE=1")
