@@ -1,7 +1,7 @@
 # Guide de réglage et de dépannage
 
 1. Regarder le centre de l’écran dans une posture confortable. Le cadre jaune entoure la tête pendant 20 images stables, puis devient vert.
-2. Tourner légèrement la tête à droite et à gauche, puis lever et baisser le menton. Le carré bleu représente la zone neutre. Le repère jaune montre la direction de commande. Les angles H et V indiquent les écarts filtrés en degrés par rapport à la position calibrée. Les valeurs positives commandent la droite et le bas. Si nécessaire, relancer avec `--invert-x` ou `--invert-y`.
+2. Tourner légèrement la tête à droite et à gauche, puis lever et baisser le menton. Le cercle bleu représente la zone neutre. Le repère jaune montre la direction de commande. Les angles H et V indiquent les écarts en degrés par rapport à la position calibrée. Les valeurs positives commandent la droite et le bas. Si nécessaire, relancer avec `--invert-x` ou `--invert-y`.
 3. Revenir au centre pour arrêter le mouvement. Une rotation maintenue hors de la zone neutre produit un mouvement continu. Le suivi mesure l’orientation de la tête, indépendamment de la direction du regard.
 4. Ajuster les réglages dans la fenêtre. Pour les conserver au lancement suivant, les reporter dans la commande.
 
@@ -20,8 +20,8 @@ La simulation est le mode par défaut. Après vérification du sens des mouvemen
 
 Seul `--live` ouvre /dev/uinput en écriture. La souris virtuelle agit sur toute la session. Les touches de la fenêtre nécessitent le focus. Garder le terminal accessible pour quitter avec Ctrl+C. Certains jeux ignorent les souris virtuelles. La sensibilité du jeu et l’accélération du bureau affectent le résultat.
 
-- `--deadzone` règle la zone neutre par axe de 1 à 15° (3° par défaut). Le filtrage réduit les tremblements. La vitesse augmente linéairement jusqu’à 16° au-delà de cette zone.
-- `--speed` fixe le maximum par axe en unités de souris par seconde de 1 à 2000 (600 par défaut).
+- `--deadzone` règle le rayon de la zone neutre de 1 à 15° (3° par défaut). La vitesse dépend de la distance au centre, toutes directions confondues. Elle augmente linéairement jusqu’à 16° au-delà du cercle. Avec le réglage par défaut, un écart de 11° donne 50 % et 19° donne 100 %, même en diagonale. Le pourcentage apparaît dans la fenêtre. La commande suit directement la mesure, sans lissage temporel. Si la vue tremble au repos, élargir le cercle.
+- `--speed` fixe la vitesse maximale totale en unités de souris par seconde de 1 à 2000 (600 par défaut).
 - `--no-window` remplace l’aperçu OpenGL par les mesures brutes et les déplacements simulés dans le terminal.
 - `--point` active l’ancien suivi d’un point lumineux de 9 à 1200 pixels. Dans ce mode ↑ et ↓ modifient le seuil de luminance (`--threshold`, 1 à 254, défaut 210). La zone neutre est de 5 pixels et la vitesse maximale est atteinte à 80 pixels. Les options angulaires et d’inversion concernent le mode facial.
 

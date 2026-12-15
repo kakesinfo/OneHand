@@ -23,3 +23,6 @@ foreach(target one-hand face-test)
   target_compile_definitions(${target} PRIVATE MODEL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../ThirdParty/opentrack/tracker-neuralnet/models/")
 endforeach()
 add_test(NAME face COMMAND face-test)
+
+add_executable(velocity-test velocity-test.cpp)
+add_test(NAME velocity COMMAND velocity-test)

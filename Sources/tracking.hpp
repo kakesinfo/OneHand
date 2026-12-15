@@ -74,7 +74,7 @@ class Tracker {
   Point center{}, previous{}, fraction{};
   int count = 0;
   bool facial;
-  Point filtered{};
+
   static double distance(Point a, Point b) {
     return std::hypot(a.x - b.x, a.y - b.y);
   }
@@ -84,7 +84,13 @@ public:
   Tracker(bool face = false, int zone = 3) : facial(face), deadzone(zone) {}
   bool face() const { return facial; }
   Point offset() const {
-    return {center.x - filtered.x, filtered.y - center.y};
+    return {center.x - previous.x, previous.y - center.y};
+  }
+  double speedRatio() const {
+    if (!ready())
+      return 0;
+    auto d = offset();
+    return std::clamp((std::hypot(d.x, d.y) - deadzone) / 16., 0., 1.);
   }
   int progress() const { return count; }
   Point origin() const { return center; }
@@ -103,25 +109,36 @@ public:
       ++count;
       center.x += (p->x - center.x) / count;
       center.y += (p->y - center.y) / count;
-      filtered = center;
+
       return {};
     }
-    double k = facial ? 1 - std::exp(-dt / .055) : 1;
-    filtered.x += k * (p->x - filtered.x);
-    filtered.y += k * (p->y - filtered.y);
-    double zone = facial ? deadzone : 5;
-    auto axis = [&](double d, double &rest) {
-      if (std::abs(d) <= zone) {
-        rest = 0;
-        return 0;
-      }
-      double rate = std::copysign(
-          std::min(1., (std::abs(d) - zone) / (facial ? 16 : 75)), d);
-      rest += rate * speed * std::min(dt, 0.05);
-      int step = int(rest);
+    auto integrate = [](double delta, double &rest) {
+      rest += delta;
+      int step = static_cast<int>(rest);
       rest -= step;
       return step;
     };
-    return {axis(offset().x, fraction.x), axis(offset().y, fraction.y)};
+    auto d = offset();
+    if (facial) {
+      // La zone neutre annule aussi les fractions de déplacement en attente.
+      double ratio = speedRatio();
+      if (ratio == 0) {
+        fraction = {};
+        return {};
+      }
+      double scale = speed * dt * ratio / std::hypot(d.x, d.y);
+      return {integrate(d.x * scale, fraction.x),
+              integrate(d.y * scale, fraction.y)};
+    }
+    auto axis = [&](double value, double &rest) {
+      if (std::abs(value) <= 5) {
+        rest = 0;
+        return 0;
+      }
+      double rate =
+          std::copysign(std::min(1., (std::abs(value) - 5) / 75), value);
+      return integrate(rate * speed * std::min(dt, .05), rest);
+    };
+    return {axis(d.x, fraction.x), axis(d.y, fraction.y)};
   }
 };

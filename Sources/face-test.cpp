@@ -15,7 +15,7 @@ int main() {
   Tracker t(true, 4);
   for (int i = 0; i < 20; ++i)
     t.update(Point{}, .033, 600);
-  if (!t.ready() || t.update(Point{3, 3}, .033, 600) != Motion{})
+  if (!t.ready() || t.update(Point{2, 3}, .033, 600) != Motion{})
     return 3;
   for (int i = 0; i < 10; ++i)
     t.update(right, .033, 600);

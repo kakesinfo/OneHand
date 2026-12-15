@@ -10,7 +10,7 @@ Avec DroidCam connecté sur `/dev/video0`, lancer la simulation avec aperçu Ope
 /tmp/one-hand-build/one-hand
 ```
 
-Regarder le centre de l’écran jusqu’au cadre vert. Tourner la tête pour déplacer la vue et revenir au centre pour l’arrêter. **Espace** recalibre, **↑ ↓** règlent la vitesse, **← →** ajustent la zone neutre et **Échap** quitte.
+Regarder le centre de l’écran jusqu’au cadre vert. Plus la tête s’écarte du centre, plus la vue tourne vite. Maintenir cet angle pour continuer à tourner et revenir dans le cercle bleu pour arrêter. **Espace** recalibre, **↑ ↓** règlent la vitesse, **← →** ajustent la zone neutre et **Échap** quitte.
 
 Pour activer la souris après l’essai, relancer avec `/tmp/one-hand-build/one-hand --live`. Les mouvements sont suspendus si le suivi se perd.
 

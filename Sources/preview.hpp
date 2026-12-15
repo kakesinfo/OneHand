@@ -152,10 +152,11 @@ public:
         label = "Point suivi";
         if (tracker.face()) {
           auto d = tracker.offset();
-          label = std::string(std::max(std::abs(d.x), std::abs(d.y)) <=
-                                      tracker.deadzone
-                                  ? "Neutre"
-                                  : "Rotation") +
+          auto ratio = tracker.speedRatio();
+          label = (ratio == 0
+                       ? std::string("Neutre")
+                       : "Rotation " +
+                             std::to_string(std::lround(100 * ratio)) + " %") +
                   "   H " + std::to_string(std::lround(d.x)) + "°   V " +
                   std::to_string(std::lround(d.y)) + "°";
         }
@@ -180,9 +181,15 @@ public:
         if (tracker.ready()) {
           auto d = tracker.offset();
           int zone = tracker.deadzone * 3;
-          SDL_Rect neutral{x - zone, y - zone, 2 * zone + 1, 2 * zone + 1};
+
           SDL_SetRenderDrawColor(r, 70, 185, 255, 255);
-          SDL_RenderDrawRect(r, &neutral);
+          for (int i = -zone; i <= zone; ++i) {
+            int j = std::lround(std::sqrt(zone * zone - i * i));
+            for (int sign : {-1, 1}) {
+              SDL_RenderDrawPoint(r, x + i, y + sign * j);
+              SDL_RenderDrawPoint(r, x + sign * j, y + i);
+            }
+          }
           SDL_SetRenderDrawColor(r, 255, 215, 80, 255);
           int u = x + std::lround(3 * d.x), v = y + std::lround(3 * d.y);
           SDL_RenderDrawLine(r, x, y, u, v);
