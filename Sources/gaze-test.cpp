@@ -48,6 +48,31 @@ int main() {
   if (g.cursor)
     return 10;
   e.contrast[2] -= 3;
+  e.contrast[0] = -1;
+  e.contrast[1] = 0;
+  g.update(e, 86);
+  e.contrast[0] = 1;
+  g.update(e, 86.04);
+  if (!g.cursor || std::abs(g.cursor->x - 588) > 1)
+    return 11;
+  e.contrast[0] = 1 - 8. / 268;
+  g.update(e, 86.08);
+  if (!g.cursor || g.cursor->x < 585 || g.cursor->x >= 588)
+    return 12;
+  for (int dy : {-30, 15, 0}) {
+    g.checkBottom(90);
+    e.contrast[0] = 0;
+    e.contrast[1] = 1 + dy / 196.;
+    g.update(e, 90.99);
+    for (int i = 0; i < 14; ++i)
+      g.update(e, 91 + i * .04);
+    if (!g.checking || g.verticalError)
+      return 13;
+    e.contrast[1] = .5;
+    g.update(e, 92);
+    if (g.checking || g.verticalError != dy)
+      return 14;
+  }
   if (!calibrate(true))
     return 8;
   g.update(e, 200);

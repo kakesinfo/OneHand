@@ -58,18 +58,32 @@ int main() try {
   SDL_PushEvent(&e);
   if (!ui.events(face, threshold, speed, &gaze, 1) || !gaze.target)
     return 9;
-  ui.drawGaze(gaze, false);
+  ui.draw(face, Point{}, false, 210, false, box, speed, &gaze);
   if (pixel(327, 240) != 0xffc941)
     return 10;
   gaze.target.reset();
   gaze.cursor = Point{100, 100};
-  ui.drawGaze(gaze, false);
-  if (pixel(107, 100) != 0x24f4b8)
+  gaze.eyes = {{Point{290, 215}, Point{350, 215}}};
+  for (int i = 0; i < 20; ++i)
+    face.update(Point{}, .033, speed);
+  Point turned{-10, 5};
+  face.update(turned, .033, speed);
+  gaze.checking = true;
+  ui.draw(face, turned, false, 210, false, box, speed, &gaze);
+  if (pixel(107, 100) != 0x24f4b8 || pixel(290, 215) != 0xff74ce ||
+      pixel(350, 215) != 0xff74ce || pixel(260, 240) != 0x30ebb4 ||
+      pixel(320, 240) != 0xffffff || pixel(308, 240) != 0x46b9ff ||
+      pixel(350, 255) != 0xffd750 || pixel(320, 436) != 0xffc941)
     return 11;
-  gaze.update({}, 2, true);
-  ui.drawGaze(gaze, false);
-  if (pixel(107, 100) == 0x24f4b8)
+  gaze.update({}, 2);
+  ui.draw(face, turned, false, 210, false, box, speed, &gaze);
+  if (pixel(107, 100) == 0x24f4b8 || pixel(290, 215) == 0xff74ce ||
+      pixel(350, 255) != 0xffd750)
     return 12;
+  gaze.update({}, 3, true);
+  ui.draw(face, {}, true, 210, false, box, speed, &gaze);
+  if (pixel(260, 240) == 0x30ebb4)
+    return 13;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
   return 5;

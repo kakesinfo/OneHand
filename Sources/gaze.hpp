@@ -16,6 +16,14 @@ class Gaze {
   double hh{}, vv{}, hv{}, det{}, noise{}, start{};
   int phase = -1, count = 0;
   Point reference{};
+  std::array<double, 15> errors{};
+  size_t collected{};
+  double checkStart{};
+  void lost(double now) {
+    filtered.reset();
+    if (checking && now - start > .35)
+      collected = 0;
+  }
   std::optional<Point> filtered;
   static double dot(const Features &a, const Features &b) {
     double total = 0;
@@ -40,6 +48,16 @@ class Gaze {
 public:
   static constexpr std::array<Point, 5> marks{
       {{320, 240}, {52, 240}, {588, 240}, {320, 44}, {320, 436}}};
+  bool checking = false;
+  std::optional<int> verticalError;
+  void checkBottom(double now) {
+    if (phase != 5)
+      return;
+    checking = true;
+    collected = 0;
+    verticalError.reset();
+    checkStart = now;
+  }
   std::optional<Point> target, cursor;
   std::optional<std::pair<Point, Point>> eyes;
   std::string status = "Espace pour commencer";
@@ -54,7 +72,7 @@ public:
     cursor.reset();
     eyes.reset();
     if (stale || !observation) {
-      filtered.reset();
+      lost(now);
       status =
           stale ? "Flux interrompu" : "Deux yeux requis · regard incertain";
       return;
@@ -72,7 +90,7 @@ public:
     if (phase == 0 && count == 0)
       reference = e.pose;
     if (std::hypot(reference.x - e.pose.x, reference.y - e.pose.y) > 5) {
-      filtered.reset();
+      lost(now);
       status = "Revenir à la pose de départ";
       return;
     }
@@ -111,13 +129,25 @@ public:
     double residual = dot(delta, delta) - x * h - y * v;
     if (!std::isfinite(x + y) || std::abs(x) > 2 || std::abs(y) > 2 ||
         residual > std::max(.02, noise * 4 + hh + vv)) {
-      filtered.reset();
+      lost(now);
       status = "Regard incertain";
       return;
     }
     Point estimate{320 + 268 * x, 240 + 196 * y};
+    // Vérification indépendante, avant lissage et bornage à la fenêtre.
+    if (checking && now - checkStart >= 1.) {
+      errors[collected++] = estimate.y - marks.back().y;
+      if (collected == errors.size()) {
+        std::sort(errors.begin(), errors.end());
+        verticalError = std::lround(errors[errors.size() / 2]);
+        checking = false;
+      }
+    }
     if (filtered) {
-      double k = 1 - std::exp(-std::max(0., now - start) / .11);
+      double gap =
+          std::hypot(estimate.x - filtered->x, estimate.y - filtered->y);
+      double base = 1 - std::exp(-std::max(0., now - start) / .15);
+      double k = std::lerp(base, 1., std::clamp((gap - 12.) / 48., 0., 1.));
       estimate = {filtered->x + k * (estimate.x - filtered->x),
                   filtered->y + k * (estimate.y - filtered->y)};
     }
@@ -125,6 +155,14 @@ public:
     filtered = estimate;
     cursor = Point{std::clamp(estimate.x, 12., 628.),
                    std::clamp(estimate.y, 12., 468.)};
-    status = "Regard estimé · approximation";
+    status = "Regard estimé";
+    if (checking)
+      status = "Fixer la croix basse   " + std::to_string(collected) + "/15";
+    if (verticalError) {
+      int dy = *verticalError;
+      status = dy == 0 ? "Bas : centré"
+                       : "Bas : " + std::to_string(std::abs(dy)) +
+                             (dy < 0 ? " px au-dessus" : " px en dessous");
+    }
   }
 };

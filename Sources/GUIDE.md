@@ -33,9 +33,14 @@ En mode facial, la vitesse mesurée est répartie en petits déplacements toutes
 /tmp/one-hand-build/one-hand --gaze --device /dev/video0
 ```
 
-1. Agrandir la fenêtre avant la calibration. Éclairer le visage de face et vérifier que les deux points bleus se placent sur les yeux.
+1. Agrandir la fenêtre avant la calibration. Éclairer le visage de face et vérifier que les deux points roses se placent sur les yeux.
 2. Appuyer une fois sur **Espace**. Garder la tête fixe et suivre des yeux l’anneau jaune au centre, à gauche, à droite, en haut puis en bas. Chaque cible laisse une seconde pour la fixer puis attend 16 mesures valides.
-3. L’anneau vert estime la zone regardée dans l’aperçu. Pour vérifier, fixer successivement les bords sans chercher à suivre l’anneau vert. **Espace** recommence la calibration. **Échap** quitte.
+3. Le cadre de tête, la croix centrale, le cercle bleu et le vecteur jaune indiquent la commande simulée. La première ligne affiche les angles et le pourcentage de vitesse. Le suivi de tête reste visible si le regard se perd.
+4. L’anneau vert estime la zone regardée dans l’aperçu. Pour vérifier, fixer successivement les bords sans chercher à suivre l’anneau vert. **Espace** recommence la calibration. **Échap** quitte.
+
+Après calibration, appuyer sur **B** et fixer la croix jaune du bas sans bouger la tête. Le test attend une seconde puis affiche l’écart vertical médian de 15 mesures valides, en pixels de l’aperçu logique 640 × 480. « 20 px au-dessus » indique que le regard estimé descend 20 pixels trop peu. Appuyer à nouveau sur **B** pour répéter. La mesure utilise les estimations brutes et ne corrige jamais la calibration.
+
+Seul l’anneau du regard est lissé. Le lissage diminue quand l’écart augmente et disparaît à partir de 60 pixels. Une grande variation brusque du bruit peut donc rester visible.
 
 Le mode refuse `--live`, `--point` et `--no-window`. Il ne crée ni souris virtuelle ni commande de mouvement. Le mode tête habituel n’utilise aucune mesure des yeux.
 

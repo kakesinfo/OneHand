@@ -280,7 +280,7 @@ int main(int argc, char **argv) try {
       tracker.reset();
       if (gaze) {
         gaze->update({}, now(), true);
-        preview->drawGaze(*gaze);
+        preview->draw(tracker, {}, true, threshold, true, {}, speed, &*gaze);
       } else if (preview)
         preview->draw(tracker, {}, true, threshold, true, {}, speed);
       continue;
@@ -337,7 +337,9 @@ int main(int argc, char **argv) try {
       heads += point.has_value();
       eyePairs += observation.has_value() && !stale;
       gaze->update(observation, t, stale);
-      preview->drawGaze(*gaze);
+      tracker.update(point, t - last, speed);
+      last = t;
+      preview->draw(tracker, point, stale, threshold, true, box, speed, &*gaze);
       continue;
     }
     bool active = tracker.ready();
