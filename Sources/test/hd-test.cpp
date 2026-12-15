@@ -61,6 +61,10 @@ int main() try {
   for (auto p : Gaze::marks) {
     gaze.target = p;
     draw();
+    for (auto other : Gaze::marks)
+      if (other.x != p.x || other.y != p.y)
+        if (pixel(int(1.5 * other.x), int(90 + 1.125 * other.y)) != 0xc2cdd8)
+          return 10;
     if (pixel(int(1.5 * p.x) + 7, int(90 + 1.125 * p.y)) != 0xffc941)
       return 7;
   }

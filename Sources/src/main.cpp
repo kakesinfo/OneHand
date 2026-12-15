@@ -1,3 +1,4 @@
+#include "calibration.hpp"
 #include "cameras.hpp"
 #include "eyes.hpp"
 #include "face.hpp"
@@ -8,6 +9,7 @@
 #include <atomic>
 #include <charconv>
 #include <csignal>
+#include <cstring>
 #include <fcntl.h>
 #include <iostream>
 #include <linux/uinput.h>
@@ -83,7 +85,8 @@ int main(int argc, char **argv) try {
   bool list = false, watch = false, wait = false;
   int threshold = 210, speed = 600, zone = 3;
   bool face = true, invertX = false, invertY = false;
-  bool live = false, windowed = true, gazeMode = false;
+  bool live = false, windowed = true, gazeMode = false,
+       explicitThreshold = false;
   for (int i = 1; i < argc; ++i) {
     std::string_view a = argv[i];
     if (a == "--live")
@@ -110,9 +113,10 @@ int main(int argc, char **argv) try {
       name = argv[++i];
     else if (a == "--device" && i + 1 < argc)
       path = argv[++i];
-    else if (a == "--threshold" && i + 1 < argc)
+    else if (a == "--threshold" && i + 1 < argc) {
       threshold = number(argv[++i], 254);
-    else if (a == "--speed" && i + 1 < argc)
+      explicitThreshold = true;
+    } else if (a == "--speed" && i + 1 < argc)
       speed = number(argv[++i], 2000);
     else {
       std::cerr << "one-hand [--list | --watch] [--device /dev/video0 | --name "
@@ -193,6 +197,24 @@ int main(int argc, char **argv) try {
   if (!f.width || !f.height || f.width > 4096 || f.height > 2160 ||
       f.bytesperline < pixelStep * f.width || f.bytesperline > 32768)
     throw std::runtime_error("Dimensions incompatibles");
+  auto device = path + "|" +
+                std::string(reinterpret_cast<const char *>(cap.card),
+                            strnlen(reinterpret_cast<const char *>(cap.card),
+                                    sizeof cap.card)) +
+                "|" + std::to_string(f.width) + "x" + std::to_string(f.height) +
+                "|" + std::to_string(f.pixelformat) + "|" +
+                std::to_string(invertX) + std::to_string(invertY);
+  CalibrationStore store(device);
+  auto profile = store.load();
+  if (!explicitThreshold)
+    threshold = profile.threshold;
+  auto save = [&] {
+    if (store.save(profile))
+      std::cerr << "Calibration enregistrée.\n";
+    else
+      std::cerr << "Enregistrement impossible, calibration active en mémoire "
+                   "uniquement.\n";
+  };
   std::optional<FaceEstimator> estimator;
   if (face) {
     cv::setNumThreads(2);
@@ -203,6 +225,8 @@ int main(int argc, char **argv) try {
   if (gazeMode) {
     detector.emplace();
     gaze.emplace();
+    if (profile.gaze)
+      gaze->restore(*profile.gaze);
   }
   std::optional<Preview> preview;
   if (windowed)
@@ -237,13 +261,18 @@ int main(int argc, char **argv) try {
   std::optional<Mouse> mouse;
   if (live && !gazeMode)
     mouse.emplace();
-  std::cerr
-      << (live ? "SOURIS ACTIVE" : "Simulation") << " " << f.width << "x"
-      << f.height
-      << (gazeMode
-              ? " — test regard, Espace pour commencer.\n"
-              : " — restez immobile pour calibrer. Ctrl+C pour quitter.\n");
+  std::cerr << (live ? "SOURIS ACTIVE" : "Simulation") << " " << f.width << "x"
+            << f.height
+            << (gazeMode ? (profile.gaze
+                                ? " — test regard, Espace pour recalibrer.\n"
+                                : " — test regard, Espace pour commencer.\n")
+                         : " — restez au centre. Ctrl+C pour quitter.\n");
   Tracker tracker(face, zone);
+  if (face && profile.head)
+    tracker.restore(*profile.head);
+  if (!face && profile.marker && threshold == profile.threshold &&
+      profile.marker->x < f.width && profile.marker->y < f.height)
+    tracker.restore(*profile.marker);
   FaceBox box{};
   std::atomic<int> dx{}, dy{};
   std::optional<MotionOutput> output;
@@ -385,12 +414,28 @@ int main(int argc, char **argv) try {
           gaze->update(frame->eyes, frame->time);
           tracker.update(point, frame->time - last, speed);
           last = frame->time;
+          if (gaze->completed && tracker.ready()) {
+            profile.head = tracker.origin();
+            profile.gaze = gaze->calibration();
+            tracker.accept();
+            gaze->completed = false;
+            std::cerr << "Dispersion de calibration en pixels logiques (pas "
+                         "une validation indépendante)\n";
+            for (size_t i = 0; i < Grid::marks.size(); ++i) {
+              auto r = gaze->dispersion()[i];
+              std::cerr << "Cible " << i + 1 << " (" << Grid::marks[i].x << ", "
+                        << Grid::marks[i].y << ") : " << r.accepted
+                        << "/20, écart type X " << r.rmsX << ", Y " << r.rmsY
+                        << '\n';
+            }
+            save();
+          }
         }
       }
       if (t >= expires) {
         point.reset();
         stale = true;
-        tracker.reset();
+        tracker.suspend();
         gaze->update({}, t, true);
       }
       gaze->animate(t);
@@ -425,7 +470,7 @@ int main(int argc, char **argv) try {
         if (!stale)
           std::cerr << "Flux en attente ou figé, suivi suspendu\n";
         stale = true;
-        tracker.reset();
+        tracker.suspend();
         if (preview)
           preview->draw(tracker, {}, true, threshold, true, {}, speed);
         continue;
@@ -446,6 +491,16 @@ int main(int argc, char **argv) try {
       bool active = tracker.ready();
       auto m = tracker.update(point, t - last, speed);
       last = t;
+      if (tracker.newlyCalibrated()) {
+        tracker.accept();
+        if (face)
+          profile.head = tracker.origin();
+        else {
+          profile.marker = tracker.origin();
+          profile.threshold = threshold;
+        }
+        save();
+      }
       if (output) {
         if (!active || !tracker.ready() || tracker.speedRatio() == 0)
           output->clear();

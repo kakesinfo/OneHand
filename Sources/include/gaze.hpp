@@ -4,20 +4,12 @@
 #include <array>
 #include <string>
 
-// Deux petites cartes de contraste des yeux. Les exemples restent en mémoire.
-inline constexpr int eyeCapacity = 32 * 16;
-using Features = std::array<double, 2 * eyeCapacity>;
-struct Eyes {
-  Features contrast{};
-  Point left{}, right{}, pose{};
-};
+#include "grid.hpp"
 class Gaze {
-  static constexpr int samples = 16;
-  std::array<Features, 5> means{};
-  Features horizontal{}, vertical{};
-  double hh{}, vv{}, hv{}, det{}, noise{}, start{};
-  int phase = -1, count = 0;
-  Point reference{};
+  GazeModel model;
+  Grid grid;
+  double start{};
+  int phase = -1;
   std::array<double, 15> errors{};
   size_t collected{};
   double checkStart{};
@@ -32,33 +24,26 @@ class Gaze {
   GazeFilter filter;
   GazeMotion motion;
   std::optional<Point> destination;
-  static double dot(const Features &a, const Features &b) {
-    double total = 0;
-    for (size_t i = 0; i < a.size(); ++i)
-      total += a[i] * b[i];
-    return total;
-  }
-  bool fit() {
-    for (size_t i = 0; i < horizontal.size(); ++i) {
-      horizontal[i] = (means[2][i] - means[1][i]) * .5;
-      vertical[i] = (means[4][i] - means[3][i]) * .5;
-    }
-    hh = dot(horizontal, horizontal);
-    vv = dot(vertical, vertical);
-    hv = dot(horizontal, vertical);
-    det = hh * vv - hv * hv;
-    noise /= 5 * (samples - 1);
-    return std::min(hh, vv) > std::max(.001, noise / samples) &&
-           det > .12 * hh * vv;
-  }
 
 public:
-  static constexpr std::array<Point, 5> marks{
-      {{320, 240}, {52, 240}, {588, 240}, {320, 44}, {320, 436}}};
+  static constexpr auto marks = Grid::marks;
+  bool ready() const { return phase == 9; }
+  bool completed = false;
+  const GazeModel &calibration() const { return model; }
+  const auto &dispersion() const { return grid.dispersion; }
+  bool restore(GazeModel saved) {
+    if (!saved.prepare())
+      return false;
+    *this = Gaze{};
+    phase = 9;
+    model = saved;
+    status = "Calibration chargée";
+    return true;
+  }
   bool checking = false;
   std::optional<int> verticalError;
   void checkBottom(double now) {
-    if (phase != 5)
+    if (!ready())
       return;
     checking = true;
     collected = 0;
@@ -92,57 +77,62 @@ public:
       status = "Espace pour commencer";
       return;
     }
-    if (phase == 6) {
+    if (phase == 10) {
       status = "Signal faible · Espace pour refaire";
       return;
     }
-    if (phase == 0 && count == 0)
-      reference = e.pose;
-    if (std::hypot(reference.x - e.pose.x, reference.y - e.pose.y) > 5) {
-      lost(now);
-      status = "Revenir à la pose de départ";
-      return;
-    }
-    if (phase < 5) {
-      status = "Fixer la cible " + std::to_string(phase + 1) + "/5   ·   " +
-               std::to_string(count * 100 / samples) + " %";
-      if (now - start < 1.)
-        return;
-      auto &mean = means[phase];
-      ++count;
-      for (size_t i = 0; i < mean.size(); ++i) {
-        double d = e.contrast[i] - mean[i];
-        mean[i] += d / count;
-        noise += d * (e.contrast[i] - mean[i]);
-      }
-      if (count < samples)
-        return;
-      count = 0;
-      start = now;
-      if (++phase < 5) {
-        target = marks[phase];
-        return;
-      }
-      target.reset();
-      if (!fit()) {
-        phase = 6;
-        status = "Signal faible · Espace pour refaire";
-      }
-      return;
-    }
-    Features delta;
-    for (size_t i = 0; i < delta.size(); ++i)
-      delta[i] = e.contrast[i] - means[0][i];
-    double h = dot(delta, horizontal), v = dot(delta, vertical);
-    double x = (h * vv - v * hv) / det, y = (v * hh - h * hv) / det;
-    double residual = dot(delta, delta) - x * h - y * v;
-    if (!std::isfinite(x + y) || std::abs(x) > 2 || std::abs(y) > 2 ||
-        residual > std::max(.02, noise * 4 + hh + vv)) {
+    if (!std::isfinite(e.pose.x + e.pose.y) ||
+        !(GazeModel::dot(e.contrast, e.contrast) < 5)) {
       lost(now);
       status = "Regard incertain";
       return;
     }
-    Point estimate{320 + 268 * x, 240 + 196 * y};
+    if (phase == 0 && grid.batches[0].empty())
+      model.reference = e.pose;
+    if (std::hypot(model.reference.x - e.pose.x, model.reference.y - e.pose.y) >
+        5) {
+      lost(now);
+      status = "Revenir à la pose de départ";
+      return;
+    }
+    if (phase < 9) {
+      auto &batch = grid.batches[phase];
+      status = "Cible " + std::to_string(phase + 1) + "/9   ·   ";
+      if (now - start < 1.) {
+        status += "Viser le point jaune";
+        return;
+      }
+      batch.push_back(e.contrast);
+      status += std::to_string(batch.size() * 100 / Grid::samples) + " %";
+      if (batch.size() < Grid::samples)
+        return;
+      start = now;
+      if (!grid.finish(phase)) {
+        status = "Mesures instables · viser encore";
+        return;
+      }
+      if (++phase < 9) {
+        target = marks[phase];
+        return;
+      }
+      target.reset();
+      completed = grid.fit(model);
+      grid.batches = {};
+      grid.means = {};
+      if (!completed) {
+        phase = 10;
+        status = "Signal faible · Espace pour refaire";
+      } else
+        status = "Calibration terminée";
+      return;
+    }
+    auto estimate = model.project(e.contrast);
+    if (!std::isfinite(estimate.x + estimate.y) ||
+        std::abs(estimate.x - 320) > 536 || std::abs(estimate.y - 240) > 392) {
+      lost(now);
+      status = "Regard incertain";
+      return;
+    }
     // Vérification indépendante, avant lissage et bornage à la fenêtre.
     if (checking && now - checkStart >= 1.) {
       errors[collected++] = estimate.y - marks.back().y;

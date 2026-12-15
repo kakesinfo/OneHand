@@ -31,7 +31,7 @@ En mode facial, la vitesse mesurée est répartie en petits déplacements toutes
 
 Démarrer DroidCam avant One Hand. Vérifier la résolution active avec `v4l2-ctl -d /dev/video0 --get-fmt-video`. Sur le périphérique virtuel, One Hand lit directement le format fourni, par exemple YU12 1920 × 1080 ou 640 × 480. Le titre indique les dimensions reçues. Agrandir la fenêtre avant de calibrer. La vidéo en niveaux de gris remplit la place disponible en conservant ses proportions. Les éventuelles bandes et la barre d’état sont exclues des calculs de position.
 
-Les cinq cibles et le test B utilisent toujours une grille de référence 640 × 480 projetée sur la vidéo. Un écart vertical de 20 unités correspond à 45 pixels de la source 1080p. Le détecteur recherche les yeux sur une région réduite à 256 pixels de large au maximum. Il revient ensuite à la capture native pour calculer les contrastes sur 32 × 16 valeurs par œil en HD (dès 1280 × 720), 16 × 8 en SD. La calibration est inchangée. À la fermeture de `--gaze`, le terminal indique la cadence et le temps de traitement moyen des images reçues par le rendu, hors attente caméra et affichage.
+Les neuf cibles et le test B utilisent toujours une grille de référence 640 × 480 projetée sur la vidéo. Un écart vertical de 20 unités correspond à 45 pixels de la source 1080p. Le détecteur recherche les yeux sur une région réduite à 256 pixels de large au maximum. Il revient ensuite à la capture native pour calculer les contrastes sur 32 × 16 valeurs par œil en HD (dès 1280 × 720), 16 × 8 en SD. À la fermeture de `--gaze`, le terminal indique la cadence et le temps de traitement moyen des images reçues par le rendu, hors attente caméra et affichage.
 
 ## Test du regard
 
@@ -40,9 +40,11 @@ Les cinq cibles et le test B utilisent toujours une grille de référence 640 ×
 ```
 
 1. Agrandir la fenêtre avant la calibration. Éclairer le visage de face et vérifier que les deux points roses se placent sur les yeux.
-2. Appuyer une fois sur **Espace**. Garder la tête fixe et suivre des yeux l’anneau jaune au centre, à gauche, à droite, en haut puis en bas. Chaque cible laisse une seconde pour la fixer puis attend 16 mesures valides.
+2. Au premier essai, appuyer une fois sur **Espace**, puis suivre des yeux le seul anneau jaune de la grille 3 × 3. Garder la tête fixe. Chaque cible laisse une seconde pour viser, puis attend 20 mesures avec les deux yeux visibles et la tête à moins de 5° de la pose de référence. Les mesures atypiques sont rejetées selon leur distance au contraste médian. Si moins de 16 restent, la même cible est reprise automatiquement. Les neuf positions, coins compris, servent à calculer les deux axes.
 3. Le cadre de tête, la croix centrale, le cercle bleu et le vecteur jaune indiquent la commande simulée. La première ligne affiche les angles et le pourcentage de vitesse. Le suivi de tête reste visible si le regard se perd.
 4. L’anneau vert estime la zone regardée dans l’aperçu. Pour vérifier, fixer successivement les bords sans chercher à suivre l’anneau vert. **Espace** recommence la calibration. **Échap** quitte.
+
+Le terminal donne pour chaque cible le nombre de mesures conservées et les écarts types X et Y du regard estimé avant lissage, en pixels logiques. Une grande valeur indique une estimation dispersée. Les déplacements des zones détectées autour des yeux, les paupières, les mouvements de tête et du regard peuvent tous contribuer. Ce bilan réutilise les échantillons de calibration après rejet des aberrations. Il peut sous-estimer le bruit et ne valide pas indépendamment la précision.
 
 Après calibration, appuyer sur **B** et fixer la croix jaune du bas sans bouger la tête. Le test attend une seconde puis affiche l’écart vertical médian de 15 mesures valides, en pixels de l’aperçu logique 640 × 480. « 20 px au-dessus » indique que le regard estimé descend 20 pixels trop peu. Appuyer à nouveau sur **B** pour répéter. La mesure utilise les estimations brutes et ne corrige jamais la calibration.
 
@@ -52,9 +54,17 @@ L’anneau disparaît dès la perte du regard ou l’expiration de l’image. Un
 
 Pour reproduire les essais, lancer `ctest --test-dir /tmp/one-hand-build -V`. Le test OpenGL hors écran mesure les positions dessinées sur fond synthétique. Le test `gaze-filter` simule une caméra à 24 images/s et des rendus à 60 Hz, 120 Hz ou irréguliers. Il indique l’erreur RMS en pixels par rapport à la trajectoire, le pas maximal et le temps pour parcourir 90 % d’un saut de 440 pixels. Ces résultats ne mesurent pas la précision du regard réel.
 
+## Calibration enregistrée
+
+One Hand charge automatiquement le fichier privé `one-hand.calibration` à côté du véritable exécutable, habituellement `/tmp/one-hand-build/one-hand.calibration`. Le format version 1 regroupe les coefficients du regard, la pose de référence, le centre de tête et, si utilisé, le centre et le seuil du mode point. Chaque profil correspond au chemin et au nom du périphérique, aux dimensions, au format vidéo et aux inversions. Le réglage de vitesse et la zone neutre restent des options de lancement. Aucun enregistrement d’image ni de mesure individuelle. Le fichier est personnel, en permissions 0600, sans chiffrement. Il disparaîtra si le dossier de compilation temporaire est purgé.
+
+Le centre est appris automatiquement lors du premier suivi de tête ou de point. Le mode regard est purement visuel et exclut `--live`. Il sauvegarde la grille et le centre ensemble après validation. **Espace** relance la calibration dans la fenêtre. Une session interrompue ou un signal trop faible laisse la calibration enregistrée intacte. Une nouvelle calibration valide remplace le fichier par renommage atomique. Au démarrage et après une perte, le contrôle attend 20 observations valides près du centre mémorisé avant de pouvoir émettre un mouvement.
+
+Une configuration différente démarre sans réutiliser le mauvais profil. Une autre personne, une caméra déplacée ou une fenêtre redimensionnée ne sont pas reconnues automatiquement. Recalibrer si nécessaire. Si le fichier est corrompu, non privé ou de version inconnue, il est ignoré et conservé. Le déplacer avant de relancer pour permettre une nouvelle sauvegarde. Si le dossier est non inscriptible, le terminal avertit et les changements restent en mémoire.
+
 ## Perte du suivi et limites
 
-L’aperçu affiche la luminance en niveaux de gris. Une détection insuffisante, une variation de plus de 25° entre deux mesures, une image trop ancienne ou une interruption de plus de 150 ms suspend les mouvements. La dernière image peut rester visible avec une alerte et sans repère. Reprendre la position neutre pour la recalibration automatique. Utiliser Espace si la reprise s’est faite de travers.
+L’aperçu affiche la luminance en niveaux de gris. Une détection insuffisante, une variation de plus de 25° entre deux mesures, une image trop ancienne ou une interruption de plus de 150 ms suspend les mouvements. La dernière image peut rester visible avec une alerte et sans repère. Reprendre la position neutre pour réactiver le suivi. Utiliser Espace si la reprise s’est faite de travers.
 
 Cadrer une seule personne bien éclairée, de préférence de face. Le modèle sélectionne une tête sans vérifier son identité. Une autre personne, une occultation, un éclairage difficile ou une rotation extrême peuvent fausser les mesures. Les angles estimés au-delà de 65° horizontalement ou de 50° verticalement sont rejetés. Une image figée réémise avec un horodatage récent peut tromper le suivi.
 
@@ -75,7 +85,7 @@ Pour diagnostiquer un gel, après fermeture de One Hand, essayer `ffplay -f v4l2
 
 ## Notes techniques
 
-Le dossier `Sources/` regroupe le point d’entrée dans `src/main.cpp`, les en-têtes dans `include/` et les huit tests dans `test/`. CMakeLists.txt et ce guide restent à la racine de `Sources/`. Les commandes de compilation du README sont inchangées.
+Le dossier `Sources/` regroupe le point d’entrée dans `src/main.cpp`, les en-têtes dans `include/` et les neuf tests dans `test/`. CMakeLists.txt et ce guide restent à la racine de `Sources/`. Les commandes de compilation du README sont inchangées.
 
 Le chemin absolu des modèles est fixé à la compilation. Conserver le dossier des modèles et recompiler après déplacement du projet. Le prétraitement et la convention de quaternion suivent le fichier `model_adapters.cpp` d’OpenTrack. Son extracteur `tracker-pt/module/point_extractor.cpp` a inspiré le mode point.
 

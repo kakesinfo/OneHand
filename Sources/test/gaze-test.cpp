@@ -14,23 +14,47 @@ int main() {
     return 17;
   if (hd.contrast[8 * 32 + 16] <= 0 || hd.contrast[eyeCapacity] != 0)
     return 18;
+  Gaze retry;
+  retry.begin(0);
+  for (int i = 0; i < 20; ++i) {
+    Eyes sample;
+    if (i < 5)
+      sample.contrast[0] = 1;
+    retry.update(sample, 1 + i * .04);
+  }
+  if (!retry.target || retry.target->x != 320 || retry.dispersion()[0].accepted)
+    return 21;
+  for (int i = 0; i < 20; ++i)
+    retry.update(Eyes{}, 3 + i * .04);
+  if (!retry.target || retry.target->x != 52 ||
+      retry.dispersion()[0].accepted != 20)
+    return 22;
   Gaze g;
   auto calibrate = [&](bool weak) {
     g.begin(0);
-    int t = 0;
+    double t = 0;
     for (auto target : Gaze::marks) {
       if (!g.target || g.target->x != target.x || g.target->y != target.y)
         return false;
       e.contrast[0] = weak ? 0 : (target.x - 320) / 268;
       e.contrast[1] = weak ? 0 : (target.y - 240) / 196;
 
-      for (int i = 0; i < 16; ++i)
-        g.update(e, ++t);
+      t += 1.1;
+      for (int i = 0; i < Grid::samples; ++i) {
+        auto sample = e;
+        sample.contrast[0] += i == 0 ? .45 : (i % 2 ? .002 : -.002);
+        g.update(sample, t += .04);
+      }
     }
     return true;
   };
   if (!calibrate(false))
     return 3;
+  if (!g.ready())
+    return 19;
+  for (auto r : g.dispersion())
+    if (r.accepted != 19 || r.rmsX < .4 || r.rmsX > .7)
+      return 20;
   e.contrast[0] = .5;
   e.contrast[1] = -.5;
   g.update(e, 81);

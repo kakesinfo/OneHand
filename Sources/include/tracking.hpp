@@ -74,6 +74,8 @@ class Tracker {
   Point center{}, previous{}, fraction{};
   int count = 0;
   bool facial;
+  std::optional<Point> saved;
+  bool learned = false;
 
   static double distance(Point a, Point b) {
     return std::hypot(a.x - b.x, a.y - b.y);
@@ -104,19 +106,45 @@ public:
   Point origin() const { return center; }
   bool ready() const { return count == 20; }
   void reset() { *this = Tracker(facial, deadzone); }
+  void restore(Point origin) {
+    reset();
+    saved = origin;
+    center = origin;
+  }
+  void suspend() {
+    if (saved)
+      restore(*saved);
+    else
+      reset();
+  }
+  bool waiting() const { return saved && !ready(); }
+  bool newlyCalibrated() const { return learned; }
+  void accept() {
+    saved = center;
+    learned = false;
+  }
   Motion update(std::optional<Point> p, double dt, int speed) {
     if (!p || !(dt > 0 && dt <= 0.15) ||
         (count && distance(*p, previous) > (facial ? 25 : 60))) {
-      reset();
+      suspend();
       return {};
     }
     previous = *p;
     if (!ready()) {
+      if (saved) {
+        // Ne pas activer une consigne décalée au démarrage ou à la reprise.
+        if (distance(*p, *saved) <= (facial ? deadzone : 5))
+          ++count;
+        else
+          count = 0;
+        return {};
+      }
       if (count && distance(center, *p) > (facial ? 3 : 4))
         count = 0;
       ++count;
       center.x += (p->x - center.x) / count;
       center.y += (p->y - center.y) / count;
+      learned = ready();
 
       return {};
     }

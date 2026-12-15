@@ -191,6 +191,8 @@ public:
     if (stale)
       label =
           hasFrame ? "Flux figé ou image trop ancienne" : "En attente du flux";
+    else if (point && tracker.waiting() && !tracker.progress())
+      label = "Revenir au centre ou taper Espace";
     else if (!point || !tracker.progress())
       label = tracker.face() ? "Visage perdu · regarder la caméra"
                              : "Suivi perdu · point absent ou ambigu";
@@ -282,6 +284,13 @@ public:
       for (auto eye : {gaze.eyes->first, gaze.eyes->second}) {
         auto p = imagePoint(eye);
         dot({double(p.x), double(p.y)}, 3, {255, 116, 206, 255});
+      }
+    }
+    if (gaze.target) {
+      for (auto mark : Gaze::marks) {
+        auto p = gazePoint(mark);
+        dot(p, 6, {12, 21, 30, 255});
+        dot(p, 4, {194, 205, 216, 255});
       }
     }
     if (gaze.target || gaze.cursor) {
