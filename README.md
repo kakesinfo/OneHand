@@ -1,26 +1,26 @@
 # One Hand
 
-Jouer d’une main sous Linux en pilotant la vue du jeu par les rotations de la tête. Une webcam suffit, sans accessoire. Le traitement reste sur le PC.
+Play one-handed on Linux by steering the game view with head rotations. A webcam is all you need, no extra hardware. All processing stays on the PC.
 
-## Démarrage
+## Getting started
 
-Avec DroidCam connecté sur `/dev/video0`, lancer la simulation avec aperçu OpenGL.
+With DroidCam connected on `/dev/video0`, launch the simulation with the OpenGL preview:
 
 ```sh
 /tmp/one-hand-build/one-hand
 ```
 
-Regarder le centre de l’écran jusqu’au cadre vert. Plus la tête s’écarte du centre, plus la vue tourne vite. Maintenir cet angle pour continuer à tourner et revenir dans le cercle bleu pour arrêter. **Espace** recalibre, **↑ ↓** règlent la vitesse, **← →** ajustent la zone neutre et **Échap** quitte.
+Look at the center of the screen until the green frame appears. The further your head moves away from the center, the faster the view turns. Hold that angle to keep turning, and come back inside the blue circle to stop. **Space** recalibrates, **↑ ↓** adjust the speed, **← →** adjust the neutral zone, and **Esc** quits.
 
-Pour activer la souris après l’essai, relancer avec `/tmp/one-hand-build/one-hand --live`. Les mouvements sont suspendus si le suivi se perd.
+To enable the mouse after the trial, relaunch with `/tmp/one-hand-build/one-hand --live`. Movements are paused if tracking is lost.
 
-Pour essayer le [prototype de suivi du regard](Sources/GUIDE.md#test-du-regard), lancer `/tmp/one-hand-build/one-hand --gaze`. Au premier essai, appuyer sur **Espace** et suivre deux fois les neuf cibles (calibration puis vérification automatique). Ce mode visuel ne commande jamais la souris. Les calibrations sont rechargées automatiquement depuis le fichier privé placé à côté de l’exécutable.
+To try the [gaze-tracking prototype](Sources/GUIDE.md#test-du-regard), launch `/tmp/one-hand-build/one-hand --gaze`. On the first run, press **Space** and follow the nine targets twice (calibration, then automatic verification). This visual mode never controls the mouse. Calibrations are loaded automatically from the private file placed next to the executable.
 
-Après calibration, lancer [le mode combiné](Sources/GUIDE.md#mode-combiné) avec `/tmp/one-hand-build/one-hand --hybrid`. La tête commande les rotations continues et les yeux donnent une brève correction au centre. Ajouter `--live` pour jouer. **Espace** dans cette fenêtre suspend ou reprend la commande.
+After calibration, launch [the combined mode](Sources/GUIDE.md#mode-combiné) with `/tmp/one-hand-build/one-hand --hybrid`. The head drives continuous rotations and the eyes provide a brief correction toward the center. Add `--live` to play. **Space** in this window pauses or resumes control.
 
-## Compilation
+## Building
 
-Prévoir C++23, CMake ≥ 3.20, OpenCV 5, SDL2, Cairo, OpenGL, pkg-config et les en-têtes Linux V4L2 et uinput.
+You need C++23, CMake ≥ 3.20, OpenCV 5, SDL2, Cairo, OpenGL, pkg-config, and the Linux V4L2 and uinput headers.
 
 ```sh
 cmake -S Sources -B /tmp/one-hand-build -DCMAKE_BUILD_TYPE=Release
@@ -28,8 +28,8 @@ cmake --build /tmp/one-hand-build
 ctest --test-dir /tmp/one-hand-build
 ```
 
-**OpenTrack** fournit les deux modèles nécessaires au suivi facial, `head-localizer.onnx` et `head-pose-0.5-small.onnx`. Ils doivent être présents dans `ThirdParty/opentrack/tracker-neuralnet/models/` et ne sont pas inclus dans Git.
+**OpenTrack** provides the two models needed for face tracking, `head-localizer.onnx` and `head-pose-0.5-small.onnx`. They must be present in `ThirdParty/opentrack/tracker-neuralnet/models/` and are not included in Git.
 
-**LinuxTrack** a servi de référence pour la capture V4L2 et les mouvements relatifs via uinput. Il n’est pas requis à l’exécution.
+**LinuxTrack** was used as a reference for V4L2 capture and relative mouse movements via uinput. It is not required at runtime.
 
-[Réglages, autres webcams et dépannage](Sources/GUIDE.md)
+[Settings, other webcams and troubleshooting](Sources/GUIDE.md)
