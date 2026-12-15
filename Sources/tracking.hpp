@@ -92,6 +92,14 @@ public:
     auto d = offset();
     return std::clamp((std::hypot(d.x, d.y) - deadzone) / 16., 0., 1.);
   }
+  Point velocity(int speed) const {
+    auto d = offset();
+    double ratio = speedRatio();
+    if (ratio == 0)
+      return {};
+    double scale = speed * ratio / std::hypot(d.x, d.y);
+    return {d.x * scale, d.y * scale};
+  }
   int progress() const { return count; }
   Point origin() const { return center; }
   bool ready() const { return count == 20; }
@@ -121,14 +129,10 @@ public:
     auto d = offset();
     if (facial) {
       // La zone neutre annule aussi les fractions de déplacement en attente.
-      double ratio = speedRatio();
-      if (ratio == 0) {
+      auto v = velocity(speed);
+      if (v.x == 0 && v.y == 0)
         fraction = {};
-        return {};
-      }
-      double scale = speed * dt * ratio / std::hypot(d.x, d.y);
-      return {integrate(d.x * scale, fraction.x),
-              integrate(d.y * scale, fraction.y)};
+      return {integrate(v.x * dt, fraction.x), integrate(v.y * dt, fraction.y)};
     }
     auto axis = [&](double value, double &rest) {
       if (std::abs(value) <= 5) {

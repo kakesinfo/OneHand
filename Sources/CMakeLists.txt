@@ -26,3 +26,9 @@ add_test(NAME face COMMAND face-test)
 
 add_executable(velocity-test velocity-test.cpp)
 add_test(NAME velocity COMMAND velocity-test)
+
+find_package(Threads REQUIRED)
+add_executable(output-test output-test.cpp)
+target_link_libraries(one-hand PRIVATE Threads::Threads)
+target_link_libraries(output-test PRIVATE Threads::Threads)
+add_test(NAME output COMMAND output-test)

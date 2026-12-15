@@ -1,8 +1,10 @@
 #include "cameras.hpp"
 #include "face.hpp"
+#include "output.hpp"
 #include "preview.hpp"
 #include "tracking.hpp"
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <csignal>
 #include <fcntl.h>
@@ -16,7 +18,8 @@
 #include <system_error>
 #include <unistd.h>
 
-volatile std::sig_atomic_t stopped = 0;
+static_assert(std::atomic<bool>::is_always_lock_free);
+std::atomic<bool> stopped{false};
 void stop(int) { stopped = 1; }
 int check(int result, const char *op) {
   if (result < 0)
@@ -226,17 +229,34 @@ int main(int argc, char **argv) try {
             << " — restez immobile pour calibrer. Ctrl+C pour quitter.\n";
   Tracker tracker(face, zone);
   FaceBox box{};
+  std::atomic<int> dx{}, dy{};
+  std::optional<MotionOutput> output;
+  if (face)
+    output.emplace([&](Motion step) {
+      if (stopped)
+        return;
+      if (mouse)
+        mouse->move(step);
+      else {
+        dx += step.x;
+        dy += step.y;
+      }
+    });
   double last = now();
   bool stale = false;
   while (!stopped) {
     if (preview && !preview->events(tracker, threshold, speed))
       break;
+    if (output && !tracker.ready())
+      output->clear();
     pollfd poller{camera.fd, POLLIN, 0};
     int n = poll(&poller, 1, 150);
     if (stopped)
       break;
     check(n, "poll");
     if (!n) {
+      if (output)
+        output->clear();
       if (!stale)
         std::cerr << "Flux en attente ou figé, suivi suspendu\n";
       stale = true;
@@ -274,6 +294,7 @@ int main(int argc, char **argv) try {
     }
     const auto capture = b;
     camera.ctl(VIDIOC_QBUF, &b, "VIDIOC_QBUF");
+    auto sampled = std::chrono::steady_clock::now();
     double t = now();
     double age =
         t - (capture.timestamp.tv_sec + capture.timestamp.tv_usec * 1e-6);
@@ -290,17 +311,29 @@ int main(int argc, char **argv) try {
     bool active = tracker.ready();
     auto m = tracker.update(point, t - last, speed);
     last = t;
+    if (output) {
+      if (!active || !tracker.ready() || tracker.speedRatio() == 0)
+        output->clear();
+      else
+        output->set(
+            tracker.velocity(speed),
+            sampled +
+                std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                    std::chrono::duration<double>(.15 - age)));
+      m = {dx.exchange(0), dy.exchange(0)};
+    }
     if (active != tracker.ready())
       std::cerr << (active ? "Suivi perdu, recalibration" : "Calibré") << '\n';
     if (!live && !preview && !stale)
       std::cerr << (point ? (face ? "Visage " : "Point ") : "Absent ou ambigu ")
                 << (point ? point->x : 0) << ' ' << (point ? point->y : 0)
                 << " delta " << m.x << ' ' << m.y << '\n';
-    if (mouse && !stopped && m != Motion{})
+    if (!face && mouse && !stopped && m != Motion{})
       mouse->move(m);
     if (preview)
       preview->draw(tracker, point, stale, threshold, true, box, speed);
   }
+  output.reset();
   camera.ctl(VIDIOC_STREAMOFF, &fmt.type, "VIDIOC_STREAMOFF");
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';

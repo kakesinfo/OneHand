@@ -25,6 +25,8 @@ Seul `--live` ouvre /dev/uinput en écriture. La souris virtuelle agit sur toute
 - `--no-window` remplace l’aperçu OpenGL par les mesures brutes et les déplacements simulés dans le terminal.
 - `--point` active l’ancien suivi d’un point lumineux de 9 à 1200 pixels. Dans ce mode ↑ et ↓ modifient le seuil de luminance (`--threshold`, 1 à 254, défaut 210). La zone neutre est de 5 pixels et la vitesse maximale est atteinte à 80 pixels. Les options angulaires et d’inversion concernent le mode facial.
 
+En mode facial, la vitesse mesurée est répartie en petits déplacements toutes les 4 ms environ (250 Hz), indépendamment de la caméra. À faible vitesse, les fractions sont cumulées jusqu’à produire un déplacement entier. Le terminal affiche le total simulé depuis l’image précédente. La zone neutre et la perte du suivi annulent la commande dès leur détection. Sans nouvelle mesure, elle expire 150 ms après la capture, même si le traitement se bloque.
+
 ## Perte du suivi et limites
 
 L’aperçu affiche la luminance en niveaux de gris. Une détection insuffisante, une variation de plus de 25° entre deux mesures, une image trop ancienne ou une interruption de plus de 150 ms suspend les mouvements. La dernière image peut rester visible avec une alerte et sans repère. Reprendre la position neutre pour la recalibration automatique. Utiliser Espace si la reprise s’est faite de travers.
