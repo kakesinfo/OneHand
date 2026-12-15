@@ -8,6 +8,10 @@
 struct Point {
   double x{}, y{};
 };
+struct FaceBox {
+  Point center;
+  double width{}, height{};
+};
 struct Motion {
   int x{}, y{};
   bool operator==(const Motion &) const = default;
@@ -69,42 +73,55 @@ inline std::optional<Point> detect(std::span<const unsigned char> frame, int w,
 class Tracker {
   Point center{}, previous{}, fraction{};
   int count = 0;
+  bool facial;
+  Point filtered{};
   static double distance(Point a, Point b) {
     return std::hypot(a.x - b.x, a.y - b.y);
   }
 
 public:
+  int deadzone;
+  Tracker(bool face = false, int zone = 3) : facial(face), deadzone(zone) {}
+  bool face() const { return facial; }
+  Point offset() const {
+    return {center.x - filtered.x, filtered.y - center.y};
+  }
   int progress() const { return count; }
   Point origin() const { return center; }
   bool ready() const { return count == 20; }
-  void reset() { *this = {}; }
+  void reset() { *this = Tracker(facial, deadzone); }
   Motion update(std::optional<Point> p, double dt, int speed) {
     if (!p || !(dt > 0 && dt <= 0.15) ||
-        (count && distance(*p, previous) > 60)) {
+        (count && distance(*p, previous) > (facial ? 25 : 60))) {
       reset();
       return {};
     }
     previous = *p;
     if (!ready()) {
-      if (count && distance(center, *p) > 4)
+      if (count && distance(center, *p) > (facial ? 3 : 4))
         count = 0;
       ++count;
       center.x += (p->x - center.x) / count;
       center.y += (p->y - center.y) / count;
+      filtered = center;
       return {};
     }
+    double k = facial ? 1 - std::exp(-dt / .055) : 1;
+    filtered.x += k * (p->x - filtered.x);
+    filtered.y += k * (p->y - filtered.y);
+    double zone = facial ? deadzone : 5;
     auto axis = [&](double d, double &rest) {
-      if (std::abs(d) <= 5) {
+      if (std::abs(d) <= zone) {
         rest = 0;
         return 0;
       }
-      double rate = std::copysign(std::min(1., (std::abs(d) - 5) / 75), d);
+      double rate = std::copysign(
+          std::min(1., (std::abs(d) - zone) / (facial ? 16 : 75)), d);
       rest += rate * speed * std::min(dt, 0.05);
       int step = int(rest);
       rest -= step;
       return step;
     };
-    return {axis(center.x - p->x, fraction.x),
-            axis(p->y - center.y, fraction.y)};
+    return {axis(offset().x, fraction.x), axis(offset().y, fraction.y)};
   }
 };

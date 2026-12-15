@@ -1,0 +1,31 @@
+# One Hand
+
+Jouer d’une main sous Linux en pilotant la vue du jeu par les rotations de la tête. Une webcam suffit, sans accessoire. Le traitement reste sur le PC.
+
+## Démarrage
+
+Avec DroidCam connecté sur `/dev/video0`, lancer la simulation avec aperçu OpenGL.
+
+```sh
+/tmp/one-hand-build/one-hand
+```
+
+Regarder le centre de l’écran jusqu’au cadre vert. Tourner la tête pour déplacer la vue et revenir au centre pour l’arrêter. **Espace** recalibre, **↑ ↓** règlent la vitesse, **← →** ajustent la zone neutre et **Échap** quitte.
+
+Pour activer la souris après l’essai, relancer avec `/tmp/one-hand-build/one-hand --live`. Les mouvements sont suspendus si le suivi se perd.
+
+## Compilation
+
+Prévoir C++23, CMake ≥ 3.20, OpenCV 5, SDL2, Cairo, OpenGL, pkg-config et les en-têtes Linux V4L2 et uinput.
+
+```sh
+cmake -S Sources -B /tmp/one-hand-build -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/one-hand-build
+ctest --test-dir /tmp/one-hand-build
+```
+
+**OpenTrack** fournit les deux modèles nécessaires au suivi facial, `head-localizer.onnx` et `head-pose-0.5-small.onnx`. Ils doivent être présents dans `ThirdParty/opentrack/tracker-neuralnet/models/` et ne sont pas inclus dans Git.
+
+**LinuxTrack** a servi de référence pour la capture V4L2 et les mouvements relatifs via uinput. Il n’est pas requis à l’exécution.
+
+[Réglages, autres webcams et dépannage](Sources/GUIDE.md)

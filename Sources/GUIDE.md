@@ -1,0 +1,53 @@
+# Guide de réglage et de dépannage
+
+1. Regarder le centre de l’écran dans une posture confortable. Le cadre jaune entoure la tête pendant 20 images stables, puis devient vert.
+2. Tourner légèrement la tête à droite et à gauche, puis lever et baisser le menton. Le carré bleu représente la zone neutre. Le repère jaune montre la direction de commande. Les angles H et V indiquent les écarts filtrés en degrés par rapport à la position calibrée. Les valeurs positives commandent la droite et le bas. Si nécessaire, relancer avec `--invert-x` ou `--invert-y`.
+3. Revenir au centre pour arrêter le mouvement. Une rotation maintenue hors de la zone neutre produit un mouvement continu. Le suivi mesure l’orientation de la tête, indépendamment de la direction du regard.
+4. Ajuster les réglages dans la fenêtre. Pour les conserver au lancement suivant, les reporter dans la commande.
+
+| Touche dans la fenêtre | Action |
+|---|---|
+| Espace | Recalibrer en position confortable |
+| ↑ / ↓ | Augmenter ou diminuer la vitesse par pas de 50 |
+| ← / → | Réduire ou élargir la zone neutre par pas de 1° |
+| Échap | Quitter |
+
+La simulation est le mode par défaut. Après vérification du sens des mouvements, quitter la simulation. Pour activer la souris avec une vitesse initiale modérée, lancer par exemple
+
+```sh
+/tmp/one-hand-build/one-hand --live --speed 350 --deadzone 4
+```
+
+Seul `--live` ouvre /dev/uinput en écriture. La souris virtuelle agit sur toute la session. Les touches de la fenêtre nécessitent le focus. Garder le terminal accessible pour quitter avec Ctrl+C. Certains jeux ignorent les souris virtuelles. La sensibilité du jeu et l’accélération du bureau affectent le résultat.
+
+- `--deadzone` règle la zone neutre par axe de 1 à 15° (3° par défaut). Le filtrage réduit les tremblements. La vitesse augmente linéairement jusqu’à 16° au-delà de cette zone.
+- `--speed` fixe le maximum par axe en unités de souris par seconde de 1 à 2000 (600 par défaut).
+- `--no-window` remplace l’aperçu OpenGL par les mesures brutes et les déplacements simulés dans le terminal.
+- `--point` active l’ancien suivi d’un point lumineux de 9 à 1200 pixels. Dans ce mode ↑ et ↓ modifient le seuil de luminance (`--threshold`, 1 à 254, défaut 210). La zone neutre est de 5 pixels et la vitesse maximale est atteinte à 80 pixels. Les options angulaires et d’inversion concernent le mode facial.
+
+## Perte du suivi et limites
+
+L’aperçu affiche la luminance en niveaux de gris. Une détection insuffisante, une variation de plus de 25° entre deux mesures, une image trop ancienne ou une interruption de plus de 150 ms suspend les mouvements. La dernière image peut rester visible avec une alerte et sans repère. Reprendre la position neutre pour la recalibration automatique. Utiliser Espace si la reprise s’est faite de travers.
+
+Cadrer une seule personne bien éclairée, de préférence de face. Le modèle sélectionne une tête sans vérifier son identité. Une autre personne, une occultation, un éclairage difficile ou une rotation extrême peuvent fausser les mesures. Les angles estimés au-delà de 65° horizontalement ou de 50° verticalement sont rejetés. Une image figée réémise avec un horodatage récent peut tromper le suivi.
+
+## Choisir une caméra
+
+```sh
+/tmp/one-hand-build/one-hand --list
+/tmp/one-hand-build/one-hand --watch
+/tmp/one-hand-build/one-hand --name DroidCam --wait
+/tmp/one-hand-build/one-hand --device /dev/video0 --wait
+```
+
+Ces commandes sont indépendantes. La liste provient de /sys/class/video4linux. Elle peut inclure des nœuds de sortie ou de métadonnées. « inaccessible » indique un chemin absent ou sans accès en lecture et écriture. La surveillance actualise la liste chaque seconde en cas de changement. Ctrl+C la termine. Le nom partiel ignore la casse. En cas de doublon ou de nom générique, choisir le chemin. L’option --wait attend l’apparition initiale du périphérique. Un périphérique virtuel peut déjà exister quand le téléphone est hors ligne. Après déconnexion, relancer si nécessaire.
+
+Capture V4L2 MMAP monoplan. One Hand conserve le format courant des périphériques avec sortie vidéo et demande YUYV 640 × 480 aux autres caméras. YUV420, YVU420, NV12 et GREY sont également acceptés. Les images doivent avoir un horodatage monotone ou temps réel exploitable. Les flux compressés seuls et les sources uniquement visibles dans OBS ne conviennent pas.
+
+Pour diagnostiquer un gel, après fermeture de One Hand, essayer `ffplay -f v4l2 -input_format yuv420p -video_size 640x480 /dev/video0` pour ce flux YU12. Quitter avec q. Un lien ADB actif ne garantit pas la publication des images sur le périphérique virtuel.
+
+## Notes techniques
+
+Le chemin absolu des modèles est fixé à la compilation. Conserver le dossier des modèles et recompiler après déplacement du projet. Le prétraitement et la convention de quaternion suivent le fichier `model_adapters.cpp` d’OpenTrack. Son extracteur `tracker-pt/module/point_extractor.cpp` a inspiré le mode point.
+
+Les tests chargent les réseaux locaux et vérifient les rotations synthétiques, la calibration, la perte de suivi, les commandes, les repères OpenGL et la sélection de caméra. Ils n’ouvrent ni caméra ni souris. Le test graphique utilise le pilote SDL hors écran et le rendu logiciel Mesa.

@@ -62,7 +62,7 @@ public:
     cairo_select_font_face(ctx.get(), "sans", CAIRO_FONT_SLANT_NORMAL,
                            CAIRO_FONT_WEIGHT_BOLD);
   }
-  bool events(Tracker &tracker, int &threshold) {
+  bool events(Tracker &tracker, int &threshold, int &speed) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       if (e.type == SDL_QUIT)
@@ -74,11 +74,25 @@ public:
         case SDLK_SPACE:
           tracker.reset();
           break;
+        case SDLK_LEFT:
+          tracker.deadzone = std::max(1, tracker.deadzone - 1);
+          break;
+        case SDLK_RIGHT:
+          tracker.deadzone = std::min(15, tracker.deadzone + 1);
+          break;
         case SDLK_UP:
+          if (tracker.face()) {
+            speed = std::min(2000, speed + 50);
+            break;
+          }
           threshold = std::min(254, threshold + 2);
           tracker.reset();
           break;
         case SDLK_DOWN:
+          if (tracker.face()) {
+            speed = std::max(1, speed - 50);
+            break;
+          }
           threshold = std::max(1, threshold - 2);
           tracker.reset();
           break;
@@ -104,7 +118,8 @@ public:
     hasFrame = true;
   }
   void draw(const Tracker &tracker, std::optional<Point> point, bool stale,
-            int threshold, bool present = true) {
+            int threshold, bool present = true, FaceBox box = {},
+            int speed = 600) {
     auto r = renderer.get();
     SDL_SetRenderDrawColor(r, 10, 16, 24, 255);
     SDL_RenderClear(r);
@@ -115,19 +130,35 @@ public:
     cairo_paint(c);
     cairo_set_source_rgb(c, .9, .94, 1);
     text(16, 30, 17, live ? "SOURIS ACTIVE" : "SIMULATION");
-    text(16, 66, 14,
-         "↑ ↓   Seuil " + std::to_string(threshold) +
-             "          Espace   Recentrer          Échap   Quitter");
+    if (tracker.face())
+      text(16, 66, 14,
+           "↑ ↓ Vitesse " + std::to_string(speed) + "     ← → Zone " +
+               std::to_string(tracker.deadzone) +
+               "°     Espace Recentrer     Échap Quitter");
+    else
+      text(16, 66, 14,
+           "↑ ↓   Seuil " + std::to_string(threshold) +
+               "          Espace   Recentrer          Échap   Quitter");
     std::string label;
     SDL_Color color{255, 119, 107, 255};
     if (stale)
       label =
           hasFrame ? "Flux figé ou image trop ancienne" : "En attente du flux";
     else if (!point || !tracker.progress())
-      label = "Suivi perdu · point absent ou ambigu";
+      label = tracker.face() ? "Visage perdu · regarder la caméra"
+                             : "Suivi perdu · point absent ou ambigu";
     else {
       if (tracker.ready()) {
         label = "Point suivi";
+        if (tracker.face()) {
+          auto d = tracker.offset();
+          label = std::string(std::max(std::abs(d.x), std::abs(d.y)) <=
+                                      tracker.deadzone
+                                  ? "Neutre"
+                                  : "Rotation") +
+                  "   H " + std::to_string(std::lround(d.x)) + "°   V " +
+                  std::to_string(std::lround(d.y)) + "°";
+        }
         color = {48, 235, 180, 255};
       } else {
         label = "Calibration   " + std::to_string(tracker.progress()) + " / 20";
@@ -137,17 +168,40 @@ public:
         return SDL_Point{view.x + int((p.x + .5) * view.w / width),
                          view.y + int((p.y + .5) * view.h / height)};
       };
-      if (tracker.ready()) {
-        auto [x, y] = pos(tracker.origin());
-        SDL_SetRenderDrawColor(r, 60, 185, 255, 255);
-        SDL_RenderDrawLine(r, x - 8, y, x + 8, y);
-        SDL_RenderDrawLine(r, x, y - 8, x, y + 8);
-      }
-      auto [x, y] = pos(*point);
-      for (int i = 0; i < 3; ++i) {
-        SDL_Rect rect{x - 14 + i, y - 14 + i, 29 - 2 * i, 29 - 2 * i};
+      if (tracker.face()) {
+        auto [x, y] = pos(box.center);
+        int w = std::lround(box.width * view.w / width),
+            h = std::lround(box.height * view.h / height);
         SDL_SetRenderDrawColor(r, color.r, color.g, color.b, 255);
-        SDL_RenderDrawRect(r, &rect);
+        for (int i = 0; i < 2; ++i) {
+          SDL_Rect rect{x - w / 2 + i, y - h / 2 + i, w - i * 2, h - i * 2};
+          SDL_RenderDrawRect(r, &rect);
+        }
+        if (tracker.ready()) {
+          auto d = tracker.offset();
+          int zone = tracker.deadzone * 3;
+          SDL_Rect neutral{x - zone, y - zone, 2 * zone + 1, 2 * zone + 1};
+          SDL_SetRenderDrawColor(r, 70, 185, 255, 255);
+          SDL_RenderDrawRect(r, &neutral);
+          SDL_SetRenderDrawColor(r, 255, 215, 80, 255);
+          int u = x + std::lround(3 * d.x), v = y + std::lround(3 * d.y);
+          SDL_RenderDrawLine(r, x, y, u, v);
+          SDL_Rect tip{u - 3, v - 3, 7, 7};
+          SDL_RenderFillRect(r, &tip);
+        }
+      } else {
+        if (tracker.ready()) {
+          auto [x, y] = pos(tracker.origin());
+          SDL_SetRenderDrawColor(r, 60, 185, 255, 255);
+          SDL_RenderDrawLine(r, x - 8, y, x + 8, y);
+          SDL_RenderDrawLine(r, x, y - 8, x, y + 8);
+        }
+        auto [x, y] = pos(*point);
+        for (int i = 0; i < 3; ++i) {
+          SDL_Rect rect{x - 14 + i, y - 14 + i, 29 - 2 * i, 29 - 2 * i};
+          SDL_SetRenderDrawColor(r, color.r, color.g, color.b, 255);
+          SDL_RenderDrawRect(r, &rect);
+        }
       }
     }
     cairo_set_source_rgb(c, color.r / 255., color.g / 255., color.b / 255.);

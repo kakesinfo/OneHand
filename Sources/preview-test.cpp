@@ -33,9 +33,26 @@ int main() try {
   e.type = SDL_KEYDOWN;
   e.key.keysym.sym = SDLK_SPACE;
   SDL_PushEvent(&e);
-  int threshold = 210;
-  if (!ui.events(t, threshold) || t.ready())
+  int threshold = 210, speed = 600;
+  if (!ui.events(t, threshold, speed) || t.ready())
     return 4;
+  Tracker face(true);
+  for (int i = 0; i < 20; ++i)
+    face.update(Point{}, .033, 600);
+  FaceBox box{{320, 240}, 120, 160};
+  ui.draw(face, Point{}, false, 210, false, box, speed);
+  if (pixel(260, 240) != 0x30ebb4 || pixel(320, 240) != 0xffd750 ||
+      pixel(311, 240) != 0x46b9ff)
+    return 6;
+  e.key.keysym.sym = SDLK_UP;
+  SDL_PushEvent(&e);
+  e.key.keysym.sym = SDLK_RIGHT;
+  SDL_PushEvent(&e);
+  if (!ui.events(face, threshold, speed) || speed != 650 || face.deadzone != 4)
+    return 7;
+  ui.draw(face, {}, false, 210, false, box, speed);
+  if (pixel(260, 240) != 0x303030)
+    return 8;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
   return 5;

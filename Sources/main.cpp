@@ -1,4 +1,5 @@
 #include "cameras.hpp"
+#include "face.hpp"
 #include "preview.hpp"
 #include "tracking.hpp"
 #include <array>
@@ -75,12 +76,21 @@ int number(std::string_view s, int max) {
 int main(int argc, char **argv) try {
   std::string path = "/dev/video0", name;
   bool list = false, watch = false, wait = false;
-  int threshold = 210, speed = 600;
+  int threshold = 210, speed = 600, zone = 3;
+  bool face = true, invertX = false, invertY = false;
   bool live = false, windowed = true;
   for (int i = 1; i < argc; ++i) {
     std::string_view a = argv[i];
     if (a == "--live")
       live = true;
+    else if (a == "--invert-x")
+      invertX = true;
+    else if (a == "--invert-y")
+      invertY = true;
+    else if (a == "--point")
+      face = false;
+    else if (a == "--deadzone" && i + 1 < argc)
+      zone = number(argv[++i], 15);
     else if (a == "--no-window")
       windowed = false;
     else if (a == "--list")
@@ -100,7 +110,9 @@ int main(int argc, char **argv) try {
     else {
       std::cerr << "one-hand [--list | --watch] [--device /dev/video0 | --name "
                    "DroidCam] [--wait] [--threshold 1..254] "
-                   "[--speed 1..2000] [--live] [--no-window]\n";
+                   "[--invert-x] [--invert-y] [--point] [--deadzone 1..15] "
+                   "[--speed 1..2000] [--live] "
+                   "[--no-window]\n";
       return a == "--help" ? 0 : 1;
     }
   }
@@ -171,6 +183,11 @@ int main(int argc, char **argv) try {
   if (!f.width || !f.height || f.width > 4096 || f.height > 2160 ||
       f.bytesperline < pixelStep * f.width || f.bytesperline > 32768)
     throw std::runtime_error("Dimensions incompatibles");
+  std::optional<FaceEstimator> estimator;
+  if (face) {
+    cv::setNumThreads(2);
+    estimator.emplace();
+  }
   std::optional<Preview> preview;
   if (windowed)
     preview.emplace(f.width, f.height, live);
@@ -207,11 +224,12 @@ int main(int argc, char **argv) try {
   std::cerr << (live ? "SOURIS ACTIVE" : "Simulation") << " " << f.width << "x"
             << f.height
             << " — restez immobile pour calibrer. Ctrl+C pour quitter.\n";
-  Tracker tracker;
+  Tracker tracker(face, zone);
+  FaceBox box{};
   double last = now();
   bool stale = false;
   while (!stopped) {
-    if (preview && !preview->events(tracker, threshold))
+    if (preview && !preview->events(tracker, threshold, speed))
       break;
     pollfd poller{camera.fd, POLLIN, 0};
     int n = poll(&poller, 1, 150);
@@ -224,7 +242,7 @@ int main(int argc, char **argv) try {
       stale = true;
       tracker.reset();
       if (preview)
-        preview->draw(tracker, {}, true, threshold);
+        preview->draw(tracker, {}, true, threshold, true, {}, speed);
       continue;
     }
     if (!(poller.revents & POLLIN))
@@ -241,8 +259,18 @@ int main(int argc, char **argv) try {
         b.bytesused >= size_t(f.bytesperline) * f.height) {
       if (preview)
         preview->upload({map.data, b.bytesused}, f.bytesperline, pixelStep);
-      point = detect({map.data, b.bytesused}, f.width, f.height, f.bytesperline,
-                     threshold, pixelStep);
+      if (face)
+        point = estimator->run(map.data, f.width, f.height, f.bytesperline,
+                               pixelStep, box);
+      else
+        point = detect({map.data, b.bytesused}, f.width, f.height,
+                       f.bytesperline, threshold, pixelStep);
+    }
+    if (face && point) {
+      if (invertX)
+        point->x *= -1;
+      if (invertY)
+        point->y *= -1;
     }
     const auto capture = b;
     camera.ctl(VIDIOC_QBUF, &b, "VIDIOC_QBUF");
@@ -265,13 +293,13 @@ int main(int argc, char **argv) try {
     if (active != tracker.ready())
       std::cerr << (active ? "Suivi perdu, recalibration" : "Calibré") << '\n';
     if (!live && !preview && !stale)
-      std::cerr << (point ? "Point " : "Absent ou ambigu ")
+      std::cerr << (point ? (face ? "Visage " : "Point ") : "Absent ou ambigu ")
                 << (point ? point->x : 0) << ' ' << (point ? point->y : 0)
                 << " delta " << m.x << ' ' << m.y << '\n';
     if (mouse && !stopped && m != Motion{})
       mouse->move(m);
     if (preview)
-      preview->draw(tracker, point, stale, threshold);
+      preview->draw(tracker, point, stale, threshold, true, box, speed);
   }
   camera.ctl(VIDIOC_STREAMOFF, &fmt.type, "VIDIOC_STREAMOFF");
 } catch (const std::exception &e) {
