@@ -74,6 +74,8 @@ class Tracker {
   }
 
 public:
+  int progress() const { return count; }
+  Point origin() const { return center; }
   bool ready() const { return count == 20; }
   void reset() { *this = {}; }
   Motion update(std::optional<Point> p, double dt, int speed) {

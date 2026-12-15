@@ -1,4 +1,5 @@
 #include "cameras.hpp"
+#include "preview.hpp"
 #include "tracking.hpp"
 #include <array>
 #include <charconv>
@@ -75,11 +76,13 @@ int main(int argc, char **argv) try {
   std::string path = "/dev/video0", name;
   bool list = false, watch = false, wait = false;
   int threshold = 210, speed = 600;
-  bool live = false;
+  bool live = false, windowed = true;
   for (int i = 1; i < argc; ++i) {
     std::string_view a = argv[i];
     if (a == "--live")
       live = true;
+    else if (a == "--no-window")
+      windowed = false;
     else if (a == "--list")
       list = true;
     else if (a == "--watch")
@@ -97,7 +100,7 @@ int main(int argc, char **argv) try {
     else {
       std::cerr << "one-hand [--list | --watch] [--device /dev/video0 | --name "
                    "DroidCam] [--wait] [--threshold 1..254] "
-                   "[--speed 1..2000] [--live]\n";
+                   "[--speed 1..2000] [--live] [--no-window]\n";
       return a == "--help" ? 0 : 1;
     }
   }
@@ -145,12 +148,21 @@ int main(int argc, char **argv) try {
   v4l2_format fmt{};
   fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
   auto &f = fmt.fmt.pix;
-  f.width = 640;
-  f.height = 480;
-  f.pixelformat = V4L2_PIX_FMT_YUYV;
-  f.field = V4L2_FIELD_ANY;
-  if (ioctl(camera.fd, VIDIOC_S_FMT, &fmt) < 0)
+  v4l2_capability cap{};
+  camera.ctl(VIDIOC_QUERYCAP, &cap, "VIDIOC_QUERYCAP");
+  auto caps = (cap.capabilities & V4L2_CAP_DEVICE_CAPS) ? cap.device_caps
+                                                        : cap.capabilities;
+  // Respecter le format négocié par le producteur du périphérique virtuel.
+  if (caps & V4L2_CAP_VIDEO_OUTPUT) {
     camera.ctl(VIDIOC_G_FMT, &fmt, "VIDIOC_G_FMT");
+  } else {
+    f.width = 640;
+    f.height = 480;
+    f.pixelformat = V4L2_PIX_FMT_YUYV;
+    f.field = V4L2_FIELD_ANY;
+    if (ioctl(camera.fd, VIDIOC_S_FMT, &fmt) < 0)
+      camera.ctl(VIDIOC_G_FMT, &fmt, "VIDIOC_G_FMT");
+  }
   unsigned pixelStep = f.pixelformat == V4L2_PIX_FMT_YUYV ? 2 : 1;
   if (pixelStep == 1 && f.pixelformat != V4L2_PIX_FMT_YUV420 &&
       f.pixelformat != V4L2_PIX_FMT_YVU420 &&
@@ -159,6 +171,9 @@ int main(int argc, char **argv) try {
   if (!f.width || !f.height || f.width > 4096 || f.height > 2160 ||
       f.bytesperline < pixelStep * f.width || f.bytesperline > 32768)
     throw std::runtime_error("Dimensions incompatibles");
+  std::optional<Preview> preview;
+  if (windowed)
+    preview.emplace(f.width, f.height, live);
   v4l2_requestbuffers req{};
   req.count = 4;
   req.type = fmt.type;
@@ -194,16 +209,22 @@ int main(int argc, char **argv) try {
             << " — restez immobile pour calibrer. Ctrl+C pour quitter.\n";
   Tracker tracker;
   double last = now();
+  bool stale = false;
   while (!stopped) {
+    if (preview && !preview->events(tracker, threshold))
+      break;
     pollfd poller{camera.fd, POLLIN, 0};
     int n = poll(&poller, 1, 150);
     if (stopped)
       break;
     check(n, "poll");
     if (!n) {
-      if (tracker.ready())
-        std::cerr << "Caméra en attente, suivi suspendu\n";
+      if (!stale)
+        std::cerr << "Flux en attente ou figé, suivi suspendu\n";
+      stale = true;
       tracker.reset();
+      if (preview)
+        preview->draw(tracker, {}, true, threshold);
       continue;
     }
     if (!(poller.revents & POLLIN))
@@ -216,9 +237,13 @@ int main(int argc, char **argv) try {
     }
     auto &map = buffers.at(b.index);
     std::optional<Point> point;
-    if (!(b.flags & V4L2_BUF_FLAG_ERROR) && b.bytesused <= map.size)
+    if (!(b.flags & V4L2_BUF_FLAG_ERROR) && b.bytesused <= map.size &&
+        b.bytesused >= size_t(f.bytesperline) * f.height) {
+      if (preview)
+        preview->upload({map.data, b.bytesused}, f.bytesperline, pixelStep);
       point = detect({map.data, b.bytesused}, f.width, f.height, f.bytesperline,
                      threshold, pixelStep);
+    }
     const auto capture = b;
     camera.ctl(VIDIOC_QBUF, &b, "VIDIOC_QBUF");
     double t = now();
@@ -227,19 +252,26 @@ int main(int argc, char **argv) try {
     if (age < 0 || age > 0.15)
       age = now(CLOCK_REALTIME) -
             (capture.timestamp.tv_sec + capture.timestamp.tv_usec * 1e-6);
-    if (age < 0 || age > 0.15)
+    bool expired = age < 0 || age > 0.15;
+    if (expired && !stale)
+      std::cerr
+          << "Image trop ancienne ou horodatage invalide, suivi suspendu\n";
+    stale = expired;
+    if (stale)
       point.reset();
     bool active = tracker.ready();
     auto m = tracker.update(point, t - last, speed);
     last = t;
     if (active != tracker.ready())
       std::cerr << (active ? "Suivi perdu, recalibration" : "Calibré") << '\n';
-    if (!live)
+    if (!live && !preview && !stale)
       std::cerr << (point ? "Point " : "Absent ou ambigu ")
                 << (point ? point->x : 0) << ' ' << (point ? point->y : 0)
                 << " delta " << m.x << ' ' << m.y << '\n';
-    else if (!stopped && m != Motion{})
+    if (mouse && !stopped && m != Motion{})
       mouse->move(m);
+    if (preview)
+      preview->draw(tracker, point, stale, threshold);
   }
   camera.ctl(VIDIOC_STREAMOFF, &fmt.type, "VIDIOC_STREAMOFF");
 } catch (const std::exception &e) {

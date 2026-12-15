@@ -1,0 +1,165 @@
+#pragma once
+#include "tracking.hpp"
+#include <SDL.h>
+#include <cairo.h>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+class Preview {
+  template <typename T, auto destroy>
+  using Handle = std::unique_ptr<T, decltype(destroy)>;
+  Handle<SDL_Window, SDL_DestroyWindow> window{nullptr, SDL_DestroyWindow};
+  Handle<SDL_Renderer, SDL_DestroyRenderer> renderer{nullptr,
+                                                     SDL_DestroyRenderer};
+  Handle<SDL_Texture, SDL_DestroyTexture> video{nullptr, SDL_DestroyTexture},
+      bar{nullptr, SDL_DestroyTexture};
+  Handle<cairo_surface_t, cairo_surface_destroy> surface{nullptr,
+                                                         cairo_surface_destroy};
+  Handle<cairo_t, cairo_destroy> ctx{nullptr, cairo_destroy};
+  int width, height;
+  SDL_Rect view;
+  bool live, hasFrame = false;
+  static void require(bool ok) {
+    if (!ok)
+      throw std::runtime_error(
+          std::string("Aperçu OpenGL (essayer --no-window) : ") +
+          SDL_GetError());
+  }
+  void text(int x, int y, int size, const std::string &value) {
+    auto c = ctx.get();
+    cairo_set_font_size(c, size);
+    cairo_move_to(c, x, y);
+    cairo_show_text(c, value.c_str());
+  }
+
+public:
+  Preview(int w, int h, bool active) : width(w), height(h), live(active) {
+    require(SDL_Init(SDL_INIT_VIDEO) == 0);
+    SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "opengl",
+                            SDL_HINT_OVERRIDE);
+    window.reset(SDL_CreateWindow("One Hand", SDL_WINDOWPOS_CENTERED,
+                                  SDL_WINDOWPOS_CENTERED, 640, 564,
+                                  SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE));
+    require(bool(window));
+    renderer.reset(
+        SDL_CreateRenderer(window.get(), -1, SDL_RENDERER_ACCELERATED));
+    require(bool(renderer));
+    SDL_RendererInfo info{};
+    require(SDL_GetRendererInfo(renderer.get(), &info) == 0 &&
+            std::string(info.name) == "opengl");
+    require(SDL_RenderSetLogicalSize(renderer.get(), 640, 564) == 0);
+    auto scale = std::min(640. / w, 480. / h);
+    int vw = std::round(w * scale), vh = std::round(h * scale);
+    view = {(640 - vw) / 2, (480 - vh) / 2, vw, vh};
+    video.reset(SDL_CreateTexture(renderer.get(), SDL_PIXELFORMAT_ARGB8888,
+                                  SDL_TEXTUREACCESS_STREAMING, w, h));
+    bar.reset(SDL_CreateTexture(renderer.get(), SDL_PIXELFORMAT_ARGB8888,
+                                SDL_TEXTUREACCESS_STREAMING, 640, 84));
+    require(video && bar);
+    surface.reset(cairo_image_surface_create(CAIRO_FORMAT_RGB24, 640, 84));
+    ctx.reset(cairo_create(surface.get()));
+    cairo_select_font_face(ctx.get(), "sans", CAIRO_FONT_SLANT_NORMAL,
+                           CAIRO_FONT_WEIGHT_BOLD);
+  }
+  bool events(Tracker &tracker, int &threshold) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+      if (e.type == SDL_QUIT)
+        return false;
+      if (e.type == SDL_KEYDOWN) {
+        switch (e.key.keysym.sym) {
+        case SDLK_ESCAPE:
+          return false;
+        case SDLK_SPACE:
+          tracker.reset();
+          break;
+        case SDLK_UP:
+          threshold = std::min(254, threshold + 2);
+          tracker.reset();
+          break;
+        case SDLK_DOWN:
+          threshold = std::max(1, threshold - 2);
+          tracker.reset();
+          break;
+        }
+      }
+    }
+    return true;
+  }
+  // Copier la luminance avant de restituer le tampon au pilote.
+  void upload(std::span<const unsigned char> frame, int stride, int step) {
+    if (frame.size() < size_t(stride) * height)
+      return;
+    void *data;
+    int pitch;
+    require(SDL_LockTexture(video.get(), nullptr, &data, &pitch) == 0);
+    for (int y = 0; y < height; ++y) {
+      auto row = reinterpret_cast<Uint32 *>(static_cast<unsigned char *>(data) +
+                                            y * pitch);
+      for (int x = 0; x < width; ++x)
+        row[x] = 0xff000000u + 0x10101u * frame[y * stride + x * step];
+    }
+    SDL_UnlockTexture(video.get());
+    hasFrame = true;
+  }
+  void draw(const Tracker &tracker, std::optional<Point> point, bool stale,
+            int threshold, bool present = true) {
+    auto r = renderer.get();
+    SDL_SetRenderDrawColor(r, 10, 16, 24, 255);
+    SDL_RenderClear(r);
+    if (hasFrame)
+      require(SDL_RenderCopy(r, video.get(), nullptr, &view) == 0);
+    auto c = ctx.get();
+    cairo_set_source_rgb(c, .055, .09, .14);
+    cairo_paint(c);
+    cairo_set_source_rgb(c, .9, .94, 1);
+    text(16, 30, 17, live ? "SOURIS ACTIVE" : "SIMULATION");
+    text(16, 66, 14,
+         "↑ ↓   Seuil " + std::to_string(threshold) +
+             "          Espace   Recentrer          Échap   Quitter");
+    std::string label;
+    SDL_Color color{255, 119, 107, 255};
+    if (stale)
+      label =
+          hasFrame ? "Flux figé ou image trop ancienne" : "En attente du flux";
+    else if (!point || !tracker.progress())
+      label = "Suivi perdu · point absent ou ambigu";
+    else {
+      if (tracker.ready()) {
+        label = "Point suivi";
+        color = {48, 235, 180, 255};
+      } else {
+        label = "Calibration   " + std::to_string(tracker.progress()) + " / 20";
+        color = {255, 198, 74, 255};
+      }
+      auto pos = [&](Point p) {
+        return SDL_Point{view.x + int((p.x + .5) * view.w / width),
+                         view.y + int((p.y + .5) * view.h / height)};
+      };
+      if (tracker.ready()) {
+        auto [x, y] = pos(tracker.origin());
+        SDL_SetRenderDrawColor(r, 60, 185, 255, 255);
+        SDL_RenderDrawLine(r, x - 8, y, x + 8, y);
+        SDL_RenderDrawLine(r, x, y - 8, x, y + 8);
+      }
+      auto [x, y] = pos(*point);
+      for (int i = 0; i < 3; ++i) {
+        SDL_Rect rect{x - 14 + i, y - 14 + i, 29 - 2 * i, 29 - 2 * i};
+        SDL_SetRenderDrawColor(r, color.r, color.g, color.b, 255);
+        SDL_RenderDrawRect(r, &rect);
+      }
+    }
+    cairo_set_source_rgb(c, color.r / 255., color.g / 255., color.b / 255.);
+    text(202, 30, 18, label);
+    cairo_surface_flush(surface.get());
+    require(SDL_UpdateTexture(
+                bar.get(), nullptr, cairo_image_surface_get_data(surface.get()),
+                cairo_image_surface_get_stride(surface.get())) == 0);
+    SDL_Rect dest{0, 480, 640, 84};
+    require(SDL_RenderCopy(r, bar.get(), nullptr, &dest) == 0);
+    if (present)
+      SDL_RenderPresent(r);
+  }
+  SDL_Renderer *output() const { return renderer.get(); }
+};
