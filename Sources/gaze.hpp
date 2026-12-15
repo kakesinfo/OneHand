@@ -21,12 +21,16 @@ class Gaze {
   size_t collected{};
   double checkStart{};
   void lost(double now) {
-    if (now - start > .18)
+    if (now - start > .18) {
       filter = {};
+      motion = {};
+    }
     if (checking && now - start > .35)
       collected = 0;
   }
   GazeFilter filter;
+  GazeMotion motion;
+  std::optional<Point> destination;
   static double dot(const Features &a, const Features &b) {
     double total = 0;
     for (size_t i = 0; i < a.size(); ++i)
@@ -63,6 +67,7 @@ public:
   std::optional<Point> target, cursor;
   std::optional<std::pair<Point, Point>> eyes;
   std::string status = "Espace pour commencer";
+  void animate(double now) { cursor = motion.draw(destination, now); }
   void begin(double now) {
     *this = Gaze{};
     phase = 0;
@@ -71,6 +76,7 @@ public:
   }
   void update(const std::optional<Eyes> &observation, double now,
               bool stale = false) {
+    destination.reset();
     cursor.reset();
     eyes.reset();
     if (stale || !observation) {
@@ -147,8 +153,8 @@ public:
     }
     estimate = filter.update(estimate, now);
     start = now;
-    cursor = Point{std::clamp(estimate.x, 12., 628.),
-                   std::clamp(estimate.y, 12., 468.)};
+    destination = Point{std::clamp(estimate.x, 12., 628.),
+                        std::clamp(estimate.y, 12., 468.)};
     status = "Regard estimé";
     if (checking)
       status = "Fixer la croix basse   " + std::to_string(collected) + "/15";

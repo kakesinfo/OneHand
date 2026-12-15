@@ -40,13 +40,11 @@ En mode facial, la vitesse mesurée est répartie en petits déplacements toutes
 
 Après calibration, appuyer sur **B** et fixer la croix jaune du bas sans bouger la tête. Le test attend une seconde puis affiche l’écart vertical médian de 15 mesures valides, en pixels de l’aperçu logique 640 × 480. « 20 px au-dessus » indique que le regard estimé descend 20 pixels trop peu. Appuyer à nouveau sur **B** pour répéter. La mesure utilise les estimations brutes et ne corrige jamais la calibration.
 
-Seul l’anneau du regard est lissé. Sur les sept dernières mesures, les petits allers-retours sont atténués et les déplacements réguliers sont suivis plus rapidement. Un saut de plus de 65 pixels attend une seconde mesure proche avant de déplacer l’anneau, soit environ 42 ms supplémentaires à 24 images/s. Deux mesures erronées concordantes peuvent encore déplacer le repère. La perte du regard masque immédiatement l’anneau. Le test B reste indépendant du filtre.
+Le mode regard traite la caméra séparément de l’affichage OpenGL, qui vise 120 rendus/s selon la machine et l’écran. La vidéo conserve la cadence de la caméra. Seul l’anneau vert est animé entre deux mesures. Pour un grand écart, il amorce un petit mouvement puis accélère après confirmation. Chaque rendu avance de 36 pixels logiques au maximum. Cette transition ajoute un délai perceptible sur les grandes distances, surtout si la cadence de rendu baisse.
 
-Pour comparer avec le filtre précédent sur des trajectoires synthétiques reproductibles à 24 images/s, lancer `/tmp/one-hand-build/gaze-filter-test`. La valeur RMS mesure l’erreur quadratique moyenne sous racine, en pixels logiques, par rapport à la cible simulée. Elle ne mesure pas la précision réelle de la webcam.
+L’anneau disparaît dès la perte du regard ou l’expiration de l’image. Une interruption brève permet une reprise progressive. Après une perte prolongée, le repère réapparaît à la nouvelle position valide. Le test B reste calculé sur les mesures brutes. Aucun de ces réglages ne modifie la souris en jeu.
 
-Le mode refuse `--live`, `--point` et `--no-window`. Il ne crée ni souris virtuelle ni commande de mouvement. Le mode tête habituel n’utilise aucune mesure des yeux.
-
-OpenCV 5 (module xobjdetect, fichier `haarcascade_eye.xml`) localise les yeux. Le programme compare leurs contrastes aux cinq moyennes de calibration en mémoire. Aucun enregistrement ou envoi d’image. Le résultat est approximatif, limité à la fenêtre et sensible aux reflets, aux paupières, aux changements d’éclairage et de posture. Le repère disparaît si les deux yeux ne sont plus détectés ensemble, si la tête tourne de plus de 5° ou si la mesure paraît incohérente. Un signal trop faible impose de refaire la calibration. Recalibrer aussi après déplacement ou redimensionnement de la fenêtre.
+Pour reproduire les essais, lancer `ctest --test-dir /tmp/one-hand-build -V`. Le test OpenGL hors écran mesure les positions dessinées sur fond synthétique. Le test `gaze-filter` simule une caméra à 24 images/s et des rendus à 60 Hz, 120 Hz ou irréguliers. Il indique l’erreur RMS en pixels par rapport à la trajectoire, le pas maximal et le temps pour parcourir 90 % d’un saut de 440 pixels. Ces résultats ne mesurent pas la précision du regard réel.
 
 ## Perte du suivi et limites
 

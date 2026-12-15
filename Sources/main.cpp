@@ -18,6 +18,7 @@
 #include <sys/mman.h>
 #include <system_error>
 #include <unistd.h>
+#include <utility>
 
 static_assert(std::atomic<bool>::is_always_lock_free);
 std::atomic<bool> stopped{false};
@@ -257,48 +258,45 @@ int main(int argc, char **argv) try {
         dy += step.y;
       }
     });
-  double last = now();
-  bool stale = false;
-  unsigned gazeFrames = 0, eyePairs = 0, heads = 0;
-  while (!stopped) {
-    if (preview && !preview->events(tracker, threshold, speed,
-                                    gaze ? &*gaze : nullptr, now()))
-      break;
-    if (output && !tracker.ready())
-      output->clear();
+  struct Sample {
+    std::vector<unsigned char> pixels;
+    std::optional<Point> point;
+    std::optional<Eyes> eyes;
+    FaceBox box;
+    bool retry = false;
+    double time{}, age{};
+    std::chrono::steady_clock::time_point sampled;
+  };
+  auto captureFrame = [&]() -> std::optional<Sample> {
     pollfd poller{camera.fd, POLLIN, 0};
     int n = poll(&poller, 1, 150);
     if (stopped)
-      break;
+      return {};
     check(n, "poll");
-    if (!n) {
-      if (output)
-        output->clear();
-      if (!stale)
-        std::cerr << "Flux en attente ou figé, suivi suspendu\n";
-      stale = true;
-      tracker.reset();
-      if (gaze) {
-        gaze->update({}, now(), true);
-        preview->draw(tracker, {}, true, threshold, true, {}, speed, &*gaze);
-      } else if (preview)
-        preview->draw(tracker, {}, true, threshold, true, {}, speed);
-      continue;
-    }
+    if (!n)
+      return {};
     if (!(poller.revents & POLLIN))
       throw std::runtime_error("Caméra déconnectée");
     auto b = buffer();
     if (ioctl(camera.fd, VIDIOC_DQBUF, &b) < 0) {
-      if (errno == EAGAIN)
-        continue;
+      if (errno == EAGAIN) {
+        Sample retry;
+        retry.retry = true;
+        return retry;
+      }
       check(-1, "VIDIOC_DQBUF");
     }
     auto &map = buffers.at(b.index);
-    std::optional<Point> point;
-    std::optional<Eyes> observation;
+    Sample result;
+    auto &point = result.point;
+    auto &observation = result.eyes;
+    auto &box = result.box;
     if (!(b.flags & V4L2_BUF_FLAG_ERROR) && b.bytesused <= map.size &&
         b.bytesused >= size_t(f.bytesperline) * f.height) {
-      if (preview)
+      if (gazeMode)
+        result.pixels.assign(map.data,
+                             map.data + size_t(f.bytesperline) * f.height);
+      else if (preview)
         preview->upload({map.data, b.bytesused}, f.bytesperline, pixelStep);
       if (face)
         point = estimator->run(map.data, f.width, f.height, f.bytesperline,
@@ -325,52 +323,140 @@ int main(int argc, char **argv) try {
     if (age < 0 || age > 0.15)
       age = now(CLOCK_REALTIME) -
             (capture.timestamp.tv_sec + capture.timestamp.tv_usec * 1e-6);
-    bool expired = age < 0 || age > 0.15;
-    if (expired && !stale)
-      std::cerr
-          << "Image trop ancienne ou horodatage invalide, suivi suspendu\n";
-    stale = expired;
-    if (stale)
-      point.reset();
-    if (gaze) {
-      ++gazeFrames;
-      heads += point.has_value();
-      eyePairs += observation.has_value() && !stale;
-      gaze->update(observation, t, stale);
-      tracker.update(point, t - last, speed);
-      last = t;
+    result.time = t;
+    result.age = age;
+    result.sampled = sampled;
+    return result;
+  };
+  double last = now();
+  bool stale = false;
+  if (gaze) {
+    // SDL et OpenGL restent sur le fil principal. Une seule image en attente.
+    std::mutex guard;
+    std::optional<Sample> pending;
+    std::exception_ptr failure;
+    std::jthread reader([&](std::stop_token token) {
+      try {
+        while (!token.stop_requested() && !stopped) {
+          auto sample = captureFrame();
+          if (!sample || sample->retry)
+            continue;
+          std::lock_guard lock(guard);
+          pending = std::move(sample);
+        }
+      } catch (...) {
+        std::lock_guard lock(guard);
+        failure = std::current_exception();
+      }
+    });
+    unsigned gazeFrames = 0, heads = 0, eyePairs = 0, renders = 0;
+    std::optional<Point> point;
+    double expires = last;
+    using Clock = std::chrono::steady_clock;
+    auto next = Clock::now();
+    while (!stopped &&
+           preview->events(tracker, threshold, speed, &*gaze, now())) {
+      std::optional<Sample> frame;
+      {
+        std::lock_guard lock(guard);
+        if (failure)
+          std::rethrow_exception(failure);
+        frame = std::exchange(pending, std::nullopt);
+      }
+      double t = now();
+      if (frame) {
+        ++gazeFrames;
+        if (!frame->pixels.empty())
+          preview->upload(frame->pixels, f.bytesperline, pixelStep);
+        expires = frame->age < 0 ? 0 : frame->time + .15 - frame->age;
+        if (t < expires) {
+          stale = false;
+          point = frame->point;
+          box = frame->box;
+          heads += point.has_value();
+          eyePairs += frame->eyes.has_value();
+          gaze->update(frame->eyes, frame->time);
+          tracker.update(point, frame->time - last, speed);
+          last = frame->time;
+        }
+      }
+      if (t >= expires) {
+        point.reset();
+        stale = true;
+        tracker.reset();
+        gaze->update({}, t, true);
+      }
+      gaze->animate(t);
       preview->draw(tracker, point, stale, threshold, true, box, speed, &*gaze);
-      continue;
+      ++renders;
+      next += std::chrono::microseconds(8333);
+      if (next < Clock::now())
+        next = Clock::now();
+      std::this_thread::sleep_until(next);
     }
-    bool active = tracker.ready();
-    auto m = tracker.update(point, t - last, speed);
-    last = t;
-    if (output) {
-      if (!active || !tracker.ready() || tracker.speedRatio() == 0)
-        output->clear();
-      else
-        output->set(
-            tracker.velocity(speed),
-            sampled +
-                std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                    std::chrono::duration<double>(.15 - age)));
-      m = {dx.exchange(0), dy.exchange(0)};
-    }
-    if (active != tracker.ready())
-      std::cerr << (active ? "Suivi perdu, recalibration" : "Calibré") << '\n';
-    if (!live && !preview && !stale)
-      std::cerr << (point ? (face ? "Visage " : "Point ") : "Absent ou ambigu ")
-                << (point ? point->x : 0) << ' ' << (point ? point->y : 0)
-                << " delta " << m.x << ' ' << m.y << '\n';
-    if (!face && mouse && !stopped && m != Motion{})
-      mouse->move(m);
-    if (preview)
-      preview->draw(tracker, point, stale, threshold, true, box, speed);
-  }
-  if (gaze)
     std::cerr << "Test regard : " << gazeFrames << " images, " << heads
-              << " têtes détectées, " << eyePairs
-              << " paires d’yeux exploitables.\n";
+              << " têtes, " << eyePairs << " paires d’yeux, " << renders
+              << " rendus.\n";
+  } else {
+    while (!stopped) {
+      if (preview && !preview->events(tracker, threshold, speed))
+        break;
+      if (output && !tracker.ready())
+        output->clear();
+      auto frame = captureFrame();
+      if (stopped)
+        break;
+      if (!frame) {
+        if (output)
+          output->clear();
+        if (!stale)
+          std::cerr << "Flux en attente ou figé, suivi suspendu\n";
+        stale = true;
+        tracker.reset();
+        if (preview)
+          preview->draw(tracker, {}, true, threshold, true, {}, speed);
+        continue;
+      }
+      if (frame->retry)
+        continue;
+      auto point = frame->point;
+      box = frame->box;
+      double age = frame->age, t = frame->time;
+      auto sampled = frame->sampled;
+      bool expired = age < 0 || age > 0.15;
+      if (expired && !stale)
+        std::cerr
+            << "Image trop ancienne ou horodatage invalide, suivi suspendu\n";
+      stale = expired;
+      if (stale)
+        point.reset();
+      bool active = tracker.ready();
+      auto m = tracker.update(point, t - last, speed);
+      last = t;
+      if (output) {
+        if (!active || !tracker.ready() || tracker.speedRatio() == 0)
+          output->clear();
+        else
+          output->set(tracker.velocity(speed),
+                      sampled + std::chrono::duration_cast<
+                                    std::chrono::steady_clock::duration>(
+                                    std::chrono::duration<double>(.15 - age)));
+        m = {dx.exchange(0), dy.exchange(0)};
+      }
+      if (active != tracker.ready())
+        std::cerr << (active ? "Suivi perdu, recalibration" : "Calibré")
+                  << '\n';
+      if (!live && !preview && !stale)
+        std::cerr << (point ? (face ? "Visage " : "Point ")
+                            : "Absent ou ambigu ")
+                  << (point ? point->x : 0) << ' ' << (point ? point->y : 0)
+                  << " delta " << m.x << ' ' << m.y << '\n';
+      if (!face && mouse && !stopped && m != Motion{})
+        mouse->move(m);
+      if (preview)
+        preview->draw(tracker, point, stale, threshold, true, box, speed);
+    }
+  }
   output.reset();
   camera.ctl(VIDIOC_STREAMOFF, &fmt.type, "VIDIOC_STREAMOFF");
 } catch (const std::exception &e) {

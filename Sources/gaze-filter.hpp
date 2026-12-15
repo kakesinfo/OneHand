@@ -38,7 +38,9 @@ public:
           distance(previous, raw) < std::max(55., gap * .35))
         return restart({(previous.x + raw.x) * .5, (previous.y + raw.y) * .5},
                        now);
-      return position;
+      // Amorce très légère avant confirmation, sans suivre un pic isolé.
+      return {position.x + 2 * (raw.x - position.x) / gap,
+              position.y + 2 * (raw.y - position.y) / gap};
     }
     double path = 0, longest = 0;
     for (size_t i = 1; i < count; ++i) {
@@ -68,6 +70,41 @@ public:
       gain *= std::min(1., std::lerp(18., 65., motion) / gap);
     position.x += gain * (raw.x - position.x);
     position.y += gain * (raw.y - position.y);
+    return position;
+  }
+};
+
+// La cible est mesurée par la caméra. Cette position est calculée à chaque
+// rendu, sans extrapolation au-delà de la cible ni rattrapage après une pause.
+class GazeMotion {
+  std::optional<Point> position;
+  double last{}, speed{};
+
+public:
+  std::optional<Point> draw(std::optional<Point> target, double now) {
+    if (!target) {
+      speed = 0;
+      if (now - last > .18)
+        position.reset();
+      return {};
+    }
+    if (!position) {
+      last = now;
+      position = target;
+      return position;
+    }
+    double dt = std::clamp(now - last, 0., .018);
+    last = now;
+    double x = target->x - position->x, y = target->y - position->y;
+    double gap = std::hypot(x, y);
+    if (gap < .01) {
+      speed = 0;
+      return position;
+    }
+    speed = std::min({speed + dt * 180000., 3400., gap / .023});
+    double step = std::min({speed * dt, 36., gap});
+    position->x += step * x / gap;
+    position->y += step * y / gap;
     return position;
   }
 };

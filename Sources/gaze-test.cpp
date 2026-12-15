@@ -29,6 +29,7 @@ int main() {
   e.contrast[0] = .5;
   e.contrast[1] = -.5;
   g.update(e, 81);
+  g.animate(81);
   if (!g.cursor || std::abs(g.cursor->x - 454) > 1 ||
       std::abs(g.cursor->y - 142) > 1)
     return 4;
@@ -51,17 +52,28 @@ int main() {
   e.contrast[0] = -1;
   e.contrast[1] = 0;
   g.update(e, 86);
+  g.animate(86);
   e.contrast[0] = 1;
   g.update(e, 86.02);
-  if (!g.cursor || std::abs(g.cursor->x - 52) > 1)
+  g.animate(86.02);
+  if (!g.cursor || std::abs(g.cursor->x - 52) > 2)
     return 15;
-  g.update(e, 86.04);
-  if (!g.cursor || std::abs(g.cursor->x - 588) > 1)
-    return 11;
-  e.contrast[0] = 1 - 8. / 268;
-  g.update(e, 86.08);
-  if (!g.cursor || g.cursor->x < 585 || g.cursor->x >= 588)
+  double prev = g.cursor->x;
+  for (int i = 0; i < 36; ++i) {
+    double t = 86.04 + i / 120.;
+    if (i % 5 == 0)
+      g.update(e, t);
+    g.animate(t);
+    if (!g.cursor || g.cursor->x < prev - .01 || g.cursor->x - prev > 36.01)
+      return 11;
+    prev = g.cursor->x;
+  }
+  if (prev < 586)
     return 12;
+  g.update({}, 86.35);
+  g.animate(86.35);
+  if (g.cursor)
+    return 16;
   for (int dy : {-30, 15, 0}) {
     g.checkBottom(90);
     e.contrast[0] = 0;

@@ -84,6 +84,46 @@ int main() try {
   ui.draw(face, {}, true, 210, false, box, speed, &gaze);
   if (pixel(260, 240) == 0x30ebb4)
     return 13;
+  // Mesurer le centre réellement dessiné sur une ligne du fond synthétique.
+  GazeMotion motion;
+  GazeFilter filter;
+  gaze = Gaze{};
+  Point destination{100, 100};
+  int lastX = 100, peak = 0, steps = 0;
+  for (int i = 0; i < 48; ++i) {
+    double t = i / 120.;
+    if (i % 5 == 0)
+      destination = filter.update({i < 5 ? 100. : 540., 100}, t);
+    gaze.cursor = motion.draw(destination, t);
+    ui.draw(face, turned, false, 210, false, box, speed, &gaze);
+    SDL_Rect line{0, 100, 640, 1};
+    std::array<Uint32, 640> pixels{};
+    if (SDL_RenderReadPixels(ui.output(), &line, SDL_PIXELFORMAT_ARGB8888,
+                             pixels.data(), sizeof(pixels)))
+      return 14;
+    int sum = 0, n = 0;
+    for (int x = 0; x < 640; ++x)
+      if ((pixels[x] & 0xffffff) == 0x24f4b8) {
+        sum += x;
+        ++n;
+      }
+    if (!n)
+      return 15;
+    int center = sum / n;
+    if (center < lastX || center > 540)
+      return 16;
+    peak = std::max(peak, center - lastX);
+    steps += center != lastX;
+    lastX = center;
+  }
+  std::cout << "OpenGL : " << steps << " déplacements, pas maximal " << peak
+            << " px\n";
+  if (peak > 30 || steps < 16 || lastX < 538)
+    return 17;
+  e.key.keysym.sym = SDLK_ESCAPE;
+  SDL_PushEvent(&e);
+  if (ui.events(face, threshold, speed, &gaze, 4))
+    return 18;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
   return 5;
