@@ -75,6 +75,8 @@ Pour diagnostiquer un gel, après fermeture de One Hand, essayer `ffplay -f v4l2
 
 ## Notes techniques
 
+Le dossier `Sources/` regroupe le point d’entrée dans `src/main.cpp`, les en-têtes dans `include/` et les huit tests dans `test/`. CMakeLists.txt et ce guide restent à la racine de `Sources/`. Les commandes de compilation du README sont inchangées.
+
 Le chemin absolu des modèles est fixé à la compilation. Conserver le dossier des modèles et recompiler après déplacement du projet. Le prétraitement et la convention de quaternion suivent le fichier `model_adapters.cpp` d’OpenTrack. Son extracteur `tracker-pt/module/point_extractor.cpp` a inspiré le mode point.
 
 Les tests chargent les réseaux locaux et vérifient les rotations synthétiques, la calibration, la perte de suivi, les commandes, les repères OpenGL et la sélection de caméra. Ils n’ouvrent ni caméra ni souris. Le test graphique utilise le pilote SDL hors écran et le rendu logiciel Mesa.
