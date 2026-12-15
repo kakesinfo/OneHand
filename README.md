@@ -28,7 +28,7 @@ cmake --build /tmp/one-hand-build
 ctest --test-dir /tmp/one-hand-build
 ```
 
-**OpenTrack** provides the two models needed for face tracking, `head-localizer.onnx` and `head-pose-0.5-small.onnx`. They must be present in `ThirdParty/opentrack/tracker-neuralnet/models/` and are not included in Git.
+**OpenTrack** provides the two models needed for face tracking, `head-localizer.onnx` and `head-pose-0.5-small.onnx`. They are included in Git under `ThirdParty/opentrack/tracker-neuralnet/models/`.
 
 **LinuxTrack** was used as a reference for V4L2 capture and relative mouse movements via uinput. It is not required at runtime.
 
