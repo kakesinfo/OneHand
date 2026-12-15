@@ -53,6 +53,23 @@ int main() try {
   ui.draw(face, {}, false, 210, false, box, speed);
   if (pixel(260, 240) != 0x303030)
     return 8;
+  Gaze gaze;
+  e.key.keysym.sym = SDLK_SPACE;
+  SDL_PushEvent(&e);
+  if (!ui.events(face, threshold, speed, &gaze, 1) || !gaze.target)
+    return 9;
+  ui.drawGaze(gaze, false);
+  if (pixel(327, 240) != 0xffc941)
+    return 10;
+  gaze.target.reset();
+  gaze.cursor = Point{100, 100};
+  ui.drawGaze(gaze, false);
+  if (pixel(107, 100) != 0x24f4b8)
+    return 11;
+  gaze.update({}, 2, true);
+  ui.drawGaze(gaze, false);
+  if (pixel(107, 100) == 0x24f4b8)
+    return 12;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';
   return 5;

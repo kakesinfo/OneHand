@@ -1,3 +1,4 @@
+#include "gaze.hpp"
 #pragma once
 #include "tracking.hpp"
 #include <SDL.h>
@@ -62,12 +63,20 @@ public:
     cairo_select_font_face(ctx.get(), "sans", CAIRO_FONT_SLANT_NORMAL,
                            CAIRO_FONT_WEIGHT_BOLD);
   }
-  bool events(Tracker &tracker, int &threshold, int &speed) {
+  bool events(Tracker &tracker, int &threshold, int &speed,
+              Gaze *gaze = nullptr, double time = 0) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       if (e.type == SDL_QUIT)
         return false;
       if (e.type == SDL_KEYDOWN) {
+        if (gaze) {
+          if (e.key.keysym.sym == SDLK_ESCAPE)
+            return false;
+          if (e.key.keysym.sym == SDLK_SPACE && !e.key.repeat)
+            gaze->begin(time);
+          continue;
+        }
         switch (e.key.keysym.sym) {
         case SDLK_ESCAPE:
           return false;
@@ -213,6 +222,57 @@ public:
     }
     cairo_set_source_rgb(c, color.r / 255., color.g / 255., color.b / 255.);
     text(202, 30, 18, label);
+    finishBar(present);
+  }
+  void drawGaze(const Gaze &gaze, bool present = true) {
+    auto r = renderer.get();
+    SDL_SetRenderDrawColor(r, 10, 16, 24, 255);
+    SDL_RenderClear(r);
+    if (hasFrame)
+      require(SDL_RenderCopy(r, video.get(), nullptr, &view) == 0);
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, 0, 8, 18, 100);
+    SDL_RenderFillRect(r, nullptr);
+    auto dot = [&](Point p, int radius, SDL_Color color) {
+      SDL_SetRenderDrawColor(r, color.r, color.g, color.b, 255);
+      for (int y = -radius; y <= radius; y++) {
+        int dx = std::sqrt(radius * radius - y * y);
+        SDL_RenderDrawLine(r, int(p.x) - dx, int(p.y) + y, int(p.x) + dx,
+                           int(p.y) + y);
+      }
+    };
+    if (gaze.eyes) {
+      for (auto eye : {gaze.eyes->first, gaze.eyes->second})
+        dot({view.x + eye.x * view.w / width, view.y + eye.y * view.h / height},
+            3, {75, 192, 255, 255});
+    }
+    if (gaze.target || gaze.cursor) {
+      Point p = gaze.target ? *gaze.target : *gaze.cursor;
+      dot(p, 12, {10, 16, 24, 255});
+      dot(p, 10,
+          gaze.target ? SDL_Color{255, 201, 65, 255}
+                      : SDL_Color{36, 244, 184, 255});
+      dot(p, 4, {10, 16, 24, 255});
+    }
+    auto c = ctx.get();
+    cairo_set_source_rgb(c, .055, .09, .14);
+    cairo_paint(c);
+    cairo_set_source_rgb(c, .9, .94, 1);
+    text(16, 30, 16, "TEST REGARD");
+    text(16, 65, 14,
+         "Tête fixe     ·     Espace  Calibrer     ·     Échap  Quitter     ·  "
+         "   Souris coupée");
+    if (gaze.cursor)
+      cairo_set_source_rgb(c, .2, .9, .7);
+    else if (!gaze.eyes)
+      cairo_set_source_rgb(c, 1, .48, .42);
+    else
+      cairo_set_source_rgb(c, 1, .8, .3);
+    text(160, 30, 17, gaze.status);
+    finishBar(present);
+  }
+  void finishBar(bool present) {
+    auto r = renderer.get();
     cairo_surface_flush(surface.get());
     require(SDL_UpdateTexture(
                 bar.get(), nullptr, cairo_image_surface_get_data(surface.get()),

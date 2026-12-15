@@ -14,6 +14,8 @@ Regarder le centre de l’écran jusqu’au cadre vert. Plus la tête s’écart
 
 Pour activer la souris après l’essai, relancer avec `/tmp/one-hand-build/one-hand --live`. Les mouvements sont suspendus si le suivi se perd.
 
+Pour essayer le [prototype de suivi du regard](Sources/GUIDE.md#test-du-regard), lancer `/tmp/one-hand-build/one-hand --gaze`. Ce mode visuel ne commande jamais la souris.
+
 ## Compilation
 
 Prévoir C++23, CMake ≥ 3.20, OpenCV 5, SDL2, Cairo, OpenGL, pkg-config et les en-têtes Linux V4L2 et uinput.

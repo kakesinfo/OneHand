@@ -27,6 +27,20 @@ Seul `--live` ouvre /dev/uinput en écriture. La souris virtuelle agit sur toute
 
 En mode facial, la vitesse mesurée est répartie en petits déplacements toutes les 4 ms environ (250 Hz), indépendamment de la caméra. À faible vitesse, les fractions sont cumulées jusqu’à produire un déplacement entier. Le terminal affiche le total simulé depuis l’image précédente. La zone neutre et la perte du suivi annulent la commande dès leur détection. Sans nouvelle mesure, elle expire 150 ms après la capture, même si le traitement se bloque.
 
+## Test du regard
+
+```sh
+/tmp/one-hand-build/one-hand --gaze --device /dev/video0
+```
+
+1. Agrandir la fenêtre avant la calibration. Éclairer le visage de face et vérifier que les deux points bleus se placent sur les yeux.
+2. Appuyer une fois sur **Espace**. Garder la tête fixe et suivre des yeux l’anneau jaune au centre, à gauche, à droite, en haut puis en bas. Chaque cible laisse une seconde pour la fixer puis attend 16 mesures valides.
+3. L’anneau vert estime la zone regardée dans l’aperçu. Pour vérifier, fixer successivement les bords sans chercher à suivre l’anneau vert. **Espace** recommence la calibration. **Échap** quitte.
+
+Le mode refuse `--live`, `--point` et `--no-window`. Il ne crée ni souris virtuelle ni commande de mouvement. Le mode tête habituel n’utilise aucune mesure des yeux.
+
+OpenCV 5 (module xobjdetect, fichier `haarcascade_eye.xml`) localise les yeux. Le programme compare leurs contrastes aux cinq moyennes de calibration en mémoire. Aucun enregistrement ou envoi d’image. Le résultat est approximatif, limité à la fenêtre et sensible aux reflets, aux paupières, aux changements d’éclairage et de posture. Le repère disparaît si les deux yeux ne sont plus détectés ensemble, si la tête tourne de plus de 5° ou si la mesure paraît incohérente. Un signal trop faible impose de refaire la calibration. Recalibrer aussi après déplacement ou redimensionnement de la fenêtre.
+
 ## Perte du suivi et limites
 
 L’aperçu affiche la luminance en niveaux de gris. Une détection insuffisante, une variation de plus de 25° entre deux mesures, une image trop ancienne ou une interruption de plus de 150 ms suspend les mouvements. La dernière image peut rester visible avec une alerte et sans repère. Reprendre la position neutre pour la recalibration automatique. Utiliser Espace si la reprise s’est faite de travers.

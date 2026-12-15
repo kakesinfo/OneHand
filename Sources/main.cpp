@@ -1,4 +1,5 @@
 #include "cameras.hpp"
+#include "eyes.hpp"
 #include "face.hpp"
 #include "output.hpp"
 #include "preview.hpp"
@@ -81,11 +82,13 @@ int main(int argc, char **argv) try {
   bool list = false, watch = false, wait = false;
   int threshold = 210, speed = 600, zone = 3;
   bool face = true, invertX = false, invertY = false;
-  bool live = false, windowed = true;
+  bool live = false, windowed = true, gazeMode = false;
   for (int i = 1; i < argc; ++i) {
     std::string_view a = argv[i];
     if (a == "--live")
       live = true;
+    else if (a == "--gaze")
+      gazeMode = true;
     else if (a == "--invert-x")
       invertX = true;
     else if (a == "--invert-y")
@@ -114,11 +117,14 @@ int main(int argc, char **argv) try {
       std::cerr << "one-hand [--list | --watch] [--device /dev/video0 | --name "
                    "DroidCam] [--wait] [--threshold 1..254] "
                    "[--invert-x] [--invert-y] [--point] [--deadzone 1..15] "
-                   "[--speed 1..2000] [--live] "
+                   "[--speed 1..2000] [--live | --gaze] "
                    "[--no-window]\n";
       return a == "--help" ? 0 : 1;
     }
   }
+  if (gazeMode && (live || !face || !windowed))
+    throw std::runtime_error(
+        "--gaze exige une fenêtre et exclut --live et --point");
   std::signal(SIGINT, stop);
   std::signal(SIGTERM, stop);
   if (list || watch) {
@@ -191,6 +197,12 @@ int main(int argc, char **argv) try {
     cv::setNumThreads(2);
     estimator.emplace();
   }
+  std::optional<EyeDetector> detector;
+  std::optional<Gaze> gaze;
+  if (gazeMode) {
+    detector.emplace();
+    gaze.emplace();
+  }
   std::optional<Preview> preview;
   if (windowed)
     preview.emplace(f.width, f.height, live);
@@ -222,16 +234,19 @@ int main(int argc, char **argv) try {
   }
   camera.ctl(VIDIOC_STREAMON, &fmt.type, "VIDIOC_STREAMON");
   std::optional<Mouse> mouse;
-  if (live)
+  if (live && !gazeMode)
     mouse.emplace();
-  std::cerr << (live ? "SOURIS ACTIVE" : "Simulation") << " " << f.width << "x"
-            << f.height
-            << " — restez immobile pour calibrer. Ctrl+C pour quitter.\n";
+  std::cerr
+      << (live ? "SOURIS ACTIVE" : "Simulation") << " " << f.width << "x"
+      << f.height
+      << (gazeMode
+              ? " — test regard, Espace pour commencer.\n"
+              : " — restez immobile pour calibrer. Ctrl+C pour quitter.\n");
   Tracker tracker(face, zone);
   FaceBox box{};
   std::atomic<int> dx{}, dy{};
   std::optional<MotionOutput> output;
-  if (face)
+  if (face && !gazeMode)
     output.emplace([&](Motion step) {
       if (stopped)
         return;
@@ -244,8 +259,10 @@ int main(int argc, char **argv) try {
     });
   double last = now();
   bool stale = false;
+  unsigned gazeFrames = 0, eyePairs = 0, heads = 0;
   while (!stopped) {
-    if (preview && !preview->events(tracker, threshold, speed))
+    if (preview && !preview->events(tracker, threshold, speed,
+                                    gaze ? &*gaze : nullptr, now()))
       break;
     if (output && !tracker.ready())
       output->clear();
@@ -261,7 +278,10 @@ int main(int argc, char **argv) try {
         std::cerr << "Flux en attente ou figé, suivi suspendu\n";
       stale = true;
       tracker.reset();
-      if (preview)
+      if (gaze) {
+        gaze->update({}, now(), true);
+        preview->drawGaze(*gaze);
+      } else if (preview)
         preview->draw(tracker, {}, true, threshold, true, {}, speed);
       continue;
     }
@@ -275,6 +295,7 @@ int main(int argc, char **argv) try {
     }
     auto &map = buffers.at(b.index);
     std::optional<Point> point;
+    std::optional<Eyes> observation;
     if (!(b.flags & V4L2_BUF_FLAG_ERROR) && b.bytesused <= map.size &&
         b.bytesused >= size_t(f.bytesperline) * f.height) {
       if (preview)
@@ -286,6 +307,9 @@ int main(int argc, char **argv) try {
         point = detect({map.data, b.bytesused}, f.width, f.height,
                        f.bytesperline, threshold, pixelStep);
     }
+    if (detector && point)
+      observation = detector->run(map.data, f.width, f.height, f.bytesperline,
+                                  pixelStep, box, *point);
     if (face && point) {
       if (invertX)
         point->x *= -1;
@@ -308,6 +332,14 @@ int main(int argc, char **argv) try {
     stale = expired;
     if (stale)
       point.reset();
+    if (gaze) {
+      ++gazeFrames;
+      heads += point.has_value();
+      eyePairs += observation.has_value() && !stale;
+      gaze->update(observation, t, stale);
+      preview->drawGaze(*gaze);
+      continue;
+    }
     bool active = tracker.ready();
     auto m = tracker.update(point, t - last, speed);
     last = t;
@@ -333,6 +365,10 @@ int main(int argc, char **argv) try {
     if (preview)
       preview->draw(tracker, point, stale, threshold, true, box, speed);
   }
+  if (gaze)
+    std::cerr << "Test regard : " << gazeFrames << " images, " << heads
+              << " têtes détectées, " << eyePairs
+              << " paires d’yeux exploitables.\n";
   output.reset();
   camera.ctl(VIDIOC_STREAMOFF, &fmt.type, "VIDIOC_STREAMOFF");
 } catch (const std::exception &e) {
